@@ -224,9 +224,10 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Msg-HandPoseNoHand", "Open the tab of a hand (or of its arm) first");
         this.Text("APM-Msg-TypingUnavailable", "Typing is not available");
         this.Text("APM-Picker-ClickToSearch", "Click to search");
-        this.Text("APM-Msg-ScenePropBlocked", "Characters cannot be held: choose an object");
         this.Text("APM-Item-Nothing", "Nothing - click to choose");
         this.Text("APM-Item-FromPose", "{0} (pose)");
+        this.Text("APM-Msg-ObjectUnavailable", "This object is not available");
+        this.Text("APM-Msg-ObjectCrashed", "{0} closed the game last time: it is no longer offered");
         this.Text("APM-Msg-NoLeftHand", "{0} cannot be held in the left hand");
         this.Text("APM-Msg-ItemNotLoaded", "{0} did not load: try again");
         this.Text("APM-Item-ThisItem", "This item");

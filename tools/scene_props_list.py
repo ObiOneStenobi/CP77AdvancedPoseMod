@@ -11,7 +11,11 @@ A template is left out when:
   - it is a game system (world map, UI previews, cameras, Photo Mode's light, debug spawners, covers...): the world
     map crashed the game;
   - it is a whole vehicle (vehicle* entity classes): an AV drone crashed the game;
-  - its class is not a plain one (PLAIN_TYPES): devices, doors, lights, loot... run by game systems like the crashes;
+  - its class is not a plain one (PLAIN_TYPES): devices, doors, lights, loot... run by game systems like the crashes,
+    weapons and dropped items (they read their own item record, missing here);
+  - a component belongs to a game system (RISKY_COMPONENTS and the device "...Controller"s): vehicles, AI, movement,
+    inventories, turrets, elevators... (a prop created from its template alone has no TweakDB record, and the crashes
+    of 20/11 were reads of a missing record);
   - it has nothing to see (no mesh, particles, decal, light or appearance);
   - it could not be read.
 Usage: python -I scene_props_list.py <extracted folder> <output scene_props.txt> [report.txt]
@@ -42,12 +46,33 @@ SYSTEM_TYPES = {
     "gameCoverObject", "NcartStationMarker",
 }
 # Entity classes kept (plain objects, no game system behind them).
-PLAIN_TYPES = {"entEntity", "gameObject", "gameItemObject", "gameweaponObject", "entGameEntity", "gameItemDropObject"}
+PLAIN_TYPES = {"entEntity", "gameObject", "gameItemObject", "entGameEntity"}
+# Components run by game systems that expect a complete character, vehicle or device.
+RISKY_COMPONENTS = {
+    "vehicleController", "vehicleChassisComponent", "vehicleVehicleMountableComponent", "vehicleVehicleCustomization",
+    "vehicleTPPCameraComponent", "CarComponent", "VehicleComponent", "gameaudioVehicleAudioComponent",
+    "AIVehicleAgent", "AIVehicleCoversComponent", "AIHumanComponent", "AISignalHandlerComponent",
+    "AIOffMeshConnectionComponent", "moveComponent", "movePoliciesComponent", "CrowdMemberBaseComponent",
+    "SquadMemberBaseComponent", "gameSquadMemberComponent", "gameInventory", "gameWeakspotComponent",
+    "gameHitRepresentationComponent", "gameDismembermentComponent", "gameHumanoidBody", "gamePuppetMountableComponent",
+    "gameOccupantSlotComponent", "gameSimpleOccupantSlotSpawner", "gameObjectCarrierComponent", "gameAttachmentSlots",
+    "gameprojectileSpawnComponent", "gameprojectileComponent", "gameSourceShootComponent", "gameTargetShootComponent",
+    "gameEntitySpawnerComponent", "gameMovingPlatform", "gameEntityStubComponent",
+    "gameEntityStubComponentPlacedProxy", "gameStatusEffectComponent", "gameEthnicityComponent",
+    "gameTPPCameraComponent", "senseVisibleObjectComponent", "entCorpseComponent", "entRagdollComponent",
+    "NPCStatesComponent", "CombatHUDManager", "ReactionManagerComponent", "HitReactionComponent",
+    "gameuiCharacterCustomizationPersonalLinkController", "gameMasterDeviceComponent",
+}
 # Components that render to a texture or drive the UI's cameras.
 SYSTEM_COMPONENTS = {"entRenderToTextureCameraComponent", "gameuiHolocallCameraComponent"}
 # Something to see: meshes, particles, decals, lights (or an appearance, checked apart).
 VISIBLE = ("MeshComponent", "ParticlesComponent", "DecalComponent", "LightComponent", "DestructionComponent",
            "ClothComponent")
+
+
+def is_risky(types):
+    """The entity's components include one run by a game system."""
+    return any(t in RISKY_COMPONENTS or t.endswith("Controller") for t in types)
 
 
 def classify(path):
@@ -74,6 +99,8 @@ def classify(path):
     # 0.1-0.2 s after it was created alone (a read near address 0). Devices, doors, lights, loot... are left out too.
     if kind not in PLAIN_TYPES:
         return False, "special class", kind
+    if is_risky(types[1:]):
+        return False, "game system component", kind
     if not (root.get("appearances") or []) and not any(v in t for t in types for v in VISIBLE):
         return False, "nothing visible", kind
     for appearance in root.get("appearances", []) or []:

@@ -587,6 +587,18 @@ public class APM_PoseEditor extends IScriptable {
     private let m_sceneActive: array<Bool>;
     private let m_sceneAge: array<Float>;     // seconds since it was created
     private let m_sceneSpawned: array<Bool>;  // spawn logged
+    private let m_watchedRight: Uint64;      // item just placed, until it is in that hand (APM_ObjectSeen)
+    private let m_watchedLeft: Uint64;
+    // Object test ([Probe] TestObjects=1): 0 waiting to start, 1 next group, 2 group in the scene, 3 group removed,
+    // 4 items, 5 finished or off
+    private let m_testState: Int32;
+    private let m_testTimer: Float;
+    private let m_testHold: Float;      // seconds everything has been in the scene
+    private let m_testIds: array<EntityID>;
+    private let m_testResults: array<String>;
+    private let m_testGroups: Int32;
+    private let m_testIndex: Int32;     // next item of m_itemIds
+    private let m_testItem: Uint64;     // item in the hand
     private let m_typingMouseWasDown: Bool;  // a mouse button was down at the last update (EndTypingOnOutsideClick)
     private let m_renameFrom: String; // pose being renamed
     private let m_renameText: String; // its name as the typing started (characters that cannot be typed are left out)
@@ -743,6 +755,7 @@ public class APM_PoseEditor extends IScriptable {
         this.UpdateMarkers();
         this.UpdateRename();
         this.UpdateSceneProps(timeDelta, active);
+        this.UpdateObjectTest(timeDelta);
         this.SyncProps(timeDelta);
         this.UpdatePicker();
         this.UpdateDragWheel();
@@ -768,6 +781,9 @@ public class APM_PoseEditor extends IScriptable {
         }
         if !this.m_isOpen {
             return;
+        }
+        if active {
+            this.ShowCrashNotice();
         }
         this.m_refreshTimer -= timeDelta;
         if this.m_refreshTimer <= 0.0 && !IsDefined(this.m_dragRow) {
@@ -2648,6 +2664,15 @@ public class APM_PoseEditor extends IScriptable {
 
     // --- Items in hand -------------------------------------------------------------------------------------------
 
+    // Models that are not objects to hold: the player's and the main characters' own heads and arms, a mine and a
+    // projectile.
+    private func IsLeftOutModel(entityName: CName) -> Bool {
+        let model = StrLower(NameToString(entityName));
+        return StrEndsWith(model, "_fpp_head") || StrEndsWith(model, "_tpp_head") || StrEndsWith(model, "head_bucket")
+            || Equals(model, "player_fpp_head") || Equals(model, "silverhand_arm") || Equals(model, "claymore_mine")
+            || Equals(model, "kurt_npc_throwable_knife");
+    }
+
     // Picker category of an item record: 1 weapon (and grenades), 2 food, drink and medicine, 3 other small item,
     // 0 not offered (m_itemSkipReason says why). Shards and braindances are left out (quest and hidden items are
     // offered: the phones are among them). Items from mods with a model are offered whatever their type, except
@@ -2663,6 +2688,10 @@ public class APM_PoseEditor extends IScriptable {
         // Items without a model to show (no entity) cannot be held.
         if !IsNameValid(record.EntityName()) {
             this.m_itemSkipReason = "no model";
+            return 0;
+        }
+        if this.IsLeftOutModel(record.EntityName()) {
+            this.m_itemSkipReason = "piece of a character, mine or projectile";
             return 0;
         }
         if record.TagsContains(n"Shard") || record.TagsContains(n"Braindance") || Equals(typeName, "Gen_MoneyShard") {
@@ -2754,6 +2783,10 @@ public class APM_PoseEditor extends IScriptable {
                 if category > 0 && APM_ItemKnownWithoutModel(number) {
                     category = 0;
                     this.m_itemSkipReason = "no visible model (found when held, items_without_model.txt)";
+                }
+                if category > 0 && APM_ObjectCrashed(number, "") {
+                    category = 0;
+                    this.m_itemSkipReason = "closed the game (objects_that_crashed.txt)";
                 }
                 if category > 0 {
                     let name = this.ItemPickerName(record);
@@ -3124,8 +3157,7 @@ public class APM_PoseEditor extends IScriptable {
             return;
         }
         if !APM_ScenePropAllowed(path) {
-            // Characters and their pieces: a second player crashes the game, the others stand still.
-            this.SetStatus(APM_Text("APM-Msg-ScenePropBlocked", "Characters cannot be held: choose an object"));
+            this.SetStatus(this.UnavailableText());
             return;
         }
         let right = this.m_propRight;
@@ -3280,6 +3312,14 @@ public class APM_PoseEditor extends IScriptable {
             this.m_shownLeft = left;
             this.m_poseItemDelay = 0.5;
         }
+        if this.IsWatchedItemHeld(true, this.m_watchedRight) {
+            APM_ObjectSeen(this.m_watchedRight, "", true);
+            this.m_watchedRight = 0ul;
+        }
+        if this.IsWatchedItemHeld(false, this.m_watchedLeft) {
+            APM_ObjectSeen(this.m_watchedLeft, "", true);
+            this.m_watchedLeft = 0ul;
+        }
         // The pose's own item (e.g. the gun of an "Action" pose), read while that hand keeps it.
         if this.m_poseItemDelay > 0.0 {
             this.m_poseItemDelay -= timeDelta;
@@ -3311,6 +3351,36 @@ public class APM_PoseEditor extends IScriptable {
         }
     }
 
+    // The item just placed is in the hand: the watch for items that close the game ends soon after.
+    private func IsWatchedItemHeld(right: Bool, record: Uint64) -> Bool {
+        if record <= 1ul {
+            return false;
+        }
+        let puppet = this.SelectedPuppet();
+        if !IsDefined(puppet) {
+            return false;
+        }
+        let held = GameInstance.GetTransactionSystem(puppet.GetGame()).GetItemInSlot(puppet, right ? t"AttachmentSlots.WeaponRight" : t"AttachmentSlots.WeaponLeft");
+        return IsDefined(held) && TDBID.ToNumber(ItemID.GetTDBID(held.GetItemID())) == record;
+    }
+
+    private func UnavailableText() -> String {
+        return APM_Text("APM-Msg-ObjectUnavailable", "This object is not available");
+    }
+
+    // The game closed while an object was being created: said once, the next time the panel is open.
+    private func ShowCrashNotice() {
+        if this.m_messageTimer > 0.0 {
+            return;
+        }
+        let name = APM_ObjectCrashNotice();
+        if StrLen(name) == 0 {
+            return;
+        }
+        this.SetStatus(APM_TextWith("APM-Msg-ObjectCrashed", "{0} closed the game last time: it is no longer offered", StrEndsWith(StrLower(name), ".ent") ? APM_ScenePropShortName(name) : name));
+        this.m_messageTimer = 8.0;
+    }
+
     private func ResetItemsState() {
         this.m_exiting = false;
         ArrayClear(this.m_exitItems);
@@ -3328,6 +3398,7 @@ public class APM_PoseEditor extends IScriptable {
     public func OnPhotoModeLeft() {
         this.ClearDrag();
         this.ResetItemsState();
+        APM_ObjectGuardClear();
         this.m_wasActive = false;
     }
 
@@ -3380,10 +3451,9 @@ public class APM_PoseEditor extends IScriptable {
             let spawning = transactions.IsSlotEmptySpawningItem(puppet, slot);
             if tries < (spawning ? 4 : 1) {
                 APM_LogInfo("Items: hand still empty after 3 s: " + (spawning ? "the item is being created, waiting" : "placed again"));
-                if !spawning {
-                    this.PlaceProp(right, number);
-                }
-                this.StartItemCheck(right, number, tries + 1);
+                // Not placed now (another object is being created): this try does not count.
+                let placed = spawning || this.PlaceProp(right, number);
+                this.StartItemCheck(right, number, placed ? tries + 1 : tries);
                 return;
             }
         }
@@ -3426,6 +3496,28 @@ public class APM_PoseEditor extends IScriptable {
         if !IsDefined(puppet) {
             return false;
         }
+        let id = APM_RecordFromNumber(record);
+        let itemRecord: ref<Item_Record>;
+        if record > 1ul {
+            itemRecord = TweakDBInterface.GetItemRecord(id); // none: an unknown item (e.g. from a removed mod)
+        }
+        if IsDefined(itemRecord) {
+            if APM_ObjectCrashed(record, "") || this.IsLeftOutModel(itemRecord.EntityName()) {
+                // Named by a pose file: not in the list.
+                APM_LogInfo("Items: " + TDBID.ToStringDEBUG(id) + " is left out of the list: not placed");
+                APM_SetHandProp(right, 0ul);
+                this.SetStatus(this.UnavailableText());
+                return false;
+            }
+            if !APM_ObjectTryBegin(record, this.ItemPickerName(itemRecord)) {
+                return false; // another object is being created: at one of the next updates
+            }
+            if right {
+                this.m_watchedRight = record;
+            } else {
+                this.m_watchedLeft = record;
+            }
+        }
         let transactions = GameInstance.GetTransactionSystem(puppet.GetGame());
         let slot = right ? t"AttachmentSlots.WeaponRight" : t"AttachmentSlots.WeaponLeft";
         let hasPose = right ? this.m_hasPoseItemRight : this.m_hasPoseItemLeft;
@@ -3455,10 +3547,8 @@ public class APM_PoseEditor extends IScriptable {
         if record == 1ul {
             return true; // emptied on purpose
         }
-        let id = APM_RecordFromNumber(record);
-        let itemRecord = TweakDBInterface.GetItemRecord(id);
         if !IsDefined(itemRecord) {
-            return true; // unknown item (e.g. from a removed mod): nothing to place
+            return true; // unknown item: nothing to place
         }
         let isWeapon = IsDefined(itemRecord as WeaponItem_Record);
         let itemID = isWeapon ? ItemID.CreateQuery(id) : ItemID.FromTDBID(id);
@@ -3662,9 +3752,6 @@ public class APM_PoseEditor extends IScriptable {
     }
 
     private func SpawnSceneProp(slot: Int32, path: String) -> Bool {
-        if !APM_ScenePropAllowed(path) {
-            return false; // never the player's own templates (a pose file could name one)
-        }
         let system = GameInstance.GetDynamicEntitySystem();
         if !IsDefined(system) {
             return false;
@@ -3675,6 +3762,9 @@ public class APM_PoseEditor extends IScriptable {
         let position = this.HandSlotWorld(character, right, orientation);
         if position.W < 0.5 {
             return false; // the hand is not known yet: tried again next update
+        }
+        if !APM_ObjectTryBegin(0ul, path) {
+            return false; // another object is being created: at one of the next updates
         }
         let spec = new DynamicEntitySpec();
         spec.templatePath = ResRef.FromString(path);
@@ -3693,6 +3783,7 @@ public class APM_PoseEditor extends IScriptable {
         if slot < 0 || slot >= ArraySize(this.m_sceneActive) || !this.m_sceneActive[slot] {
             return;
         }
+        APM_ObjectSeen(0ul, this.m_scenePaths[slot], this.m_sceneSpawned[slot]);
         this.m_sceneActive[slot] = false;
         this.m_scenePaths[slot] = "";
         let system = GameInstance.GetDynamicEntitySystem();
@@ -3703,6 +3794,7 @@ public class APM_PoseEditor extends IScriptable {
 
     // Every scene object entity goes (the pose state stays: "Pose on remembered" brings them back).
     private func DeleteAllSceneProps(reason: String) {
+        this.StopObjectTest();
         let any = false;
         let slot = 0;
         while slot < ArraySize(this.m_sceneActive) {
@@ -3715,6 +3807,7 @@ public class APM_PoseEditor extends IScriptable {
         if any {
             APM_LogInfo("Scene props: removed (" + reason + ")");
         }
+        APM_ObjectGuardClear(); // leaving: what happens now is not about the last object
     }
 
     // Every update: the entities follow the pose state (spawned / deleted) and their characters' hands.
@@ -3724,6 +3817,7 @@ public class APM_PoseEditor extends IScriptable {
             this.DeleteAllSceneProps(active ? "leaving Photo Mode" : "Photo Mode closed");
             return;
         }
+        APM_ObjectGuardUpdate();
         let system = GameInstance.GetDynamicEntitySystem();
         if !IsDefined(system) {
             return;
@@ -3738,7 +3832,15 @@ public class APM_PoseEditor extends IScriptable {
                 this.DeleteSceneProp(slot); // another object, none any more, or its character left
             }
             if !this.m_sceneActive[slot] && StrLen(wanted) > 0 {
-                this.SpawnSceneProp(slot, wanted);
+                if APM_ScenePropAllowed(wanted) {
+                    this.SpawnSceneProp(slot, wanted);
+                } else {
+                    // Named by a pose file: a template that is not in the list could close the game.
+                    APM_LogInfo("Scene props: " + wanted + " is not in the list of objects: not created");
+                    APM_SetSceneProp(character, right, "");
+                    this.SetStatus(this.UnavailableText());
+                    this.Refresh();
+                }
             }
             if this.m_sceneActive[slot] {
                 this.m_sceneAge[slot] += timeDelta;
@@ -3754,6 +3856,7 @@ public class APM_PoseEditor extends IScriptable {
                     let entity = system.GetEntity(this.m_sceneIds[slot]);
                     if !this.m_sceneSpawned[slot] {
                         this.m_sceneSpawned[slot] = true;
+                        APM_ObjectSeen(0ul, wanted, true);
                         APM_LogInfo("Scene props: " + wanted + " created in " + FloatToStringPrec(this.m_sceneAge[slot], 2) + " s (character " + IntToString(character) + ", " + (right ? "right" : "left") + " hand, " + (IsDefined(entity) ? (IsDefined(entity as gamePuppet) ? "character" : "object") : "no entity") + ")");
                         if IsDefined(entity as gamePuppet) {
                             // A character (NPC templates outside our list: prop packs, pose files): it would stand
@@ -3780,6 +3883,180 @@ public class APM_PoseEditor extends IScriptable {
             }
             slot += 1;
         }
+    }
+
+    // --- Object test ---------------------------------------------------------------------------------------------
+    // [Probe] TestObjects=1: every scene object is created at V's right hand and removed, eight at a time, then every
+    // item of the picker is put in it, to find those that close the game (what was done is in probe\objects_test.txt:
+    // the test goes on from there after a crash or in another session).
+
+    private func UpdateObjectTest(timeDelta: Float) {
+        if this.m_testState == 5 || !APM_IsPhotoModeActive() || this.m_exiting {
+            return;
+        }
+        this.m_testTimer += timeDelta;
+        if this.m_testState == 0 {
+            if !APM_ObjectTestEnabled() {
+                this.m_testState = 5;
+            } else if this.m_testTimer > 3.0 {
+                this.m_testState = 1;
+                APM_LogInfo("Object test: started");
+            }
+            return;
+        }
+        if this.m_testState == 4 {
+            this.UpdateItemTest(timeDelta);
+            return;
+        }
+        let system = GameInstance.GetDynamicEntitySystem();
+        let orientation: Quaternion;
+        let hand = this.HandSlotWorld(0, true, orientation);
+        if !IsDefined(system) || hand.W < 0.5 {
+            return;
+        }
+        let i = 0;
+        if this.m_testState == 1 {
+            let count = APM_ObjectTestNextGroup(8);
+            ArrayClear(this.m_testIds);
+            ArrayClear(this.m_testResults);
+            while i < count {
+                let spec = new DynamicEntitySpec();
+                spec.templatePath = ResRef.FromString(APM_ObjectTestPath(i));
+                spec.position = this.TestPosition(hand, i);
+                spec.orientation = orientation;
+                spec.tags = [n"APM_SceneProp"];
+                ArrayPush(this.m_testIds, system.CreateEntity(spec));
+                ArrayPush(this.m_testResults, "");
+                i += 1;
+            }
+            this.m_testState = count > 0 ? 2 : 4;
+            this.m_testTimer = 0.0;
+            this.m_testHold = 0.0;
+            this.m_testIndex = 0;
+            this.m_testItem = 0ul;
+            this.m_testGroups += 1;
+            if count == 0 {
+                APM_LogInfo("Object test: scene objects finished (" + APM_ObjectTestProgress() + ")");
+                this.BuildItemList();
+            } else if this.m_testGroups % 25 == 1 {
+                APM_LogInfo("Object test: " + APM_ObjectTestProgress());
+            }
+            this.SetStatus("Object test: " + APM_ObjectTestProgress());
+            return;
+        }
+        if this.m_testState == 2 {
+            let waiting = false;
+            while i < ArraySize(this.m_testIds) {
+                if system.IsSpawned(this.m_testIds[i]) {
+                    let entity = system.GetEntity(this.m_testIds[i]);
+                    if IsDefined(entity) {
+                        if StrLen(this.m_testResults[i]) == 0 {
+                            this.m_testResults[i] = "created " + NameToString(entity.GetClassName()) + " " + FloatToStringPrec(this.m_testTimer, 2) + (IsDefined(entity as gamePuppet) ? " character" : "");
+                        }
+                        let transform: WorldTransform;
+                        WorldTransform.SetPosition(transform, this.TestPosition(hand, i));
+                        WorldTransform.SetOrientation(transform, orientation);
+                        entity.SetWorldTransform(transform);
+                    }
+                } else {
+                    waiting = true;
+                }
+                i += 1;
+            }
+            this.m_testHold += waiting && this.m_testTimer < 3.0 ? 0.0 : timeDelta;
+            if this.m_testHold > 0.35 {
+                this.DeleteTestObjects();
+                this.m_testState = 3;
+                this.m_testTimer = 0.0;
+            }
+            return;
+        }
+        if this.m_testTimer > 0.15 {
+            // Removed without trouble too.
+            while i < ArraySize(this.m_testResults) {
+                APM_ObjectTestResult(i, StrLen(this.m_testResults[i]) > 0 ? this.m_testResults[i] : "not created");
+                i += 1;
+            }
+            this.m_testState = 1;
+        }
+    }
+
+    private func TestPosition(hand: Vector4, index: Int32) -> Vector4 {
+        return APM_Vector(hand.X + Cast<Float>(index % 4) * 0.5, hand.Y + Cast<Float>(index / 4) * 0.5, hand.Z, 1.0);
+    }
+
+    private func DeleteTestObjects() {
+        let system = GameInstance.GetDynamicEntitySystem();
+        let i = 0;
+        while i < ArraySize(this.m_testIds) {
+            if IsDefined(system) {
+                system.DeleteEntity(this.m_testIds[i]);
+            }
+            i += 1;
+        }
+        ArrayClear(this.m_testIds);
+    }
+
+    // The items of the picker, one at a time in the right hand of the selected character (SyncProps places them).
+    private func UpdateItemTest(timeDelta: Float) {
+        let puppet = this.SelectedPuppet();
+        if this.m_testItem == 0ul {
+            if !IsDefined(puppet) {
+                return; // not there for a moment
+            }
+            if this.IsPlayer(puppet) {
+                // V in a vehicle: the items would go through the player's own inventory.
+                this.m_testState = 5;
+                APM_LogInfo("Object test: items not tested on the player in a vehicle, open Photo Mode on foot");
+                this.SetStatus("Object test: items are tested on foot only");
+                this.m_messageTimer = 60.0;
+                return;
+            }
+            while this.m_testIndex < ArraySize(this.m_itemIds) {
+                let index = this.m_testIndex;
+                let number = TDBID.ToNumber(this.m_itemIds[index]);
+                this.m_testIndex += 1;
+                if APM_ObjectTestBeginItem(number, this.m_itemNames[index]) {
+                    this.m_testItem = number;
+                    this.m_testTimer = 0.0;
+                    this.m_testHold = 0.0;
+                    APM_SetHandProp(true, number);
+                    this.SetStatus("Object test: " + APM_ObjectTestProgress() + " (item " + IntToString(index + 1) + " / " + IntToString(ArraySize(this.m_itemIds)) + ")");
+                    return;
+                }
+            }
+            APM_SetHandProp(true, 0ul);
+            this.m_testState = 5;
+            APM_LogInfo("Object test: finished (" + APM_ObjectTestProgress() + ")");
+            this.SetStatus("Object test finished: " + APM_ObjectTestProgress());
+            this.m_messageTimer = 60.0;
+            return;
+        }
+        let held: ref<ItemObject>;
+        if IsDefined(puppet) {
+            held = GameInstance.GetTransactionSystem(puppet.GetGame()).GetItemInSlot(puppet, t"AttachmentSlots.WeaponRight");
+        }
+        let there = IsDefined(held) && TDBID.ToNumber(ItemID.GetTDBID(held.GetItemID())) == this.m_testItem;
+        if there {
+            this.m_testHold += timeDelta;
+        }
+        if this.m_testHold > 0.35 || this.m_testTimer > 4.0 {
+            APM_ObjectTestResult(0, there ? "held " + NameToString(held.GetClassName()) + ", visible meshes " + IntToString(APM_ItemVisibleMeshes(held)) : "did not reach the hand");
+            this.m_testItem = 0ul;
+        }
+    }
+
+    // Leaving Photo Mode: what was being tested will be tested again.
+    private func StopObjectTest() {
+        if this.m_testState == 0 {
+            return;
+        }
+        this.DeleteTestObjects();
+        if this.m_testState != 5 {
+            APM_ObjectTestCancel();
+        }
+        this.m_testState = 0;
+        this.m_testTimer = 0.0;
     }
 
     // Tab buttons of the picker: Favorites (star) first, Mods only with items from mods, Scene only with a list of

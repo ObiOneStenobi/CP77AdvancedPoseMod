@@ -1,6 +1,6 @@
 # Builds dist\red4ext\plugins\AdvancedPoseMod\scene_props.txt (Scene tab list, no characters) from the installed game.
 # Extracts every .ent of archive\pc\content and archive\pc\ep1 with WolvenKit (tools\wolvenkit) into -WorkDir,
-# serializes them to JSON and runs tools\scene_props_list.py. About 1 GB of temporary files, ~15 minutes.
+# serializes them to JSON and runs tools\scene_props_list.py. About 8 GB of temporary files, ~15 minutes.
 param(
     [string]$Game = "C:\Program Files (x86)\Steam\steamapps\common\Cyberpunk 2077",
     [string]$WorkDir = "$env:TEMP\apm_ents"
@@ -23,6 +23,8 @@ foreach ($folder in @("base\characters", "ep1\characters")) {
 $out = Join-Path $root "dist\red4ext\plugins\AdvancedPoseMod\scene_props.txt"
 python -I (Join-Path $PSScriptRoot "scene_props_list.py") $raw $out (Join-Path $WorkDir "report.txt")
 if ($LASTEXITCODE -ne 0) { exit 1 }
-$dist231 = Join-Path $root "dist231\red4ext\plugins\AdvancedPoseMod"
-if (Test-Path $dist231) { Copy-Item $out $dist231 -Force }
+foreach ($dist in @("dist231", "dist251")) {
+    $folder = Join-Path $root "$dist\red4ext\plugins\AdvancedPoseMod"
+    if (Test-Path $folder) { Copy-Item $out $folder -Force }
+}
 Write-Host "Report: $(Join-Path $WorkDir 'report.txt')"

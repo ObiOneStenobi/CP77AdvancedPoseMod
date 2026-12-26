@@ -28,6 +28,9 @@ struct Values
     bool probePhysics = false;
     std::string probePhysicsTestBone;
     float probePhysicsTestAngle = 0.f;
+    // The panel creates and removes every object it offers on its own, to find those that close the game
+    // (Game/ObjectTest, probe/objects_test.txt).
+    bool probeTestObjects = false;
     bool debugLog = false;            // detailed diagnostics in the log
     // Photo Mode's Look at camera stays the game's own turn (for mods that change it), instead of the plugin's.
     bool gameLookAt = false;

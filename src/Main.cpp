@@ -4,6 +4,7 @@
 #include "Core/Runtime.hpp"
 #include "Game/AnimGraphHook.hpp"
 #include "Game/EngineLayout.hpp"
+#include "Game/ObjectGuard.hpp"
 #include "Game/PhotoModeMenuGuard.hpp"
 #include "Game/PhotoModeTracker.hpp"
 #include "Pose/FacePoses.hpp"
@@ -184,6 +185,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle aHandle, RED4e
         APM::CrashGuard::Install();
 
         APM::Config::Load(); // the debug log and the version check need it from the start
+        APM::ObjectGuard::Load();
         APM::Pose::FacePoses::LoadData();
         g_runtime.gameSupported = CheckGameVersion();
         g_runtime.trackerReady = g_runtime.gameSupported && APM::PhotoModeTracker::Install();
@@ -193,6 +195,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle aHandle, RED4e
     case RED4ext::v1::EMainReason::Unload:
     {
         APM::CrashGuard::BeginShutdown();
+        APM::ObjectGuard::Clear();
         APM::Ui::TextEntry::Shutdown();
         APM::AnimGraphHook::Uninstall();
         APM::PhotoModeMenuGuard::Uninstall();

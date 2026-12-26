@@ -11,9 +11,10 @@
 namespace APM::SceneProps
 {
 bool Available();
-// False for characters and their pieces (any "characters\" folder, files "player_*", templates found to be characters
-// in the game): a second player crashed the game (test 20/11), other characters stood still and their pieces were
-// loose parts.
+// Only the listed templates (a pose file or a favorite could name others: whole vehicles, the world map... closed the
+// game, test 20/11), without characters and their pieces (any "characters\" folder, files "player_*", templates found
+// to be characters in the game: a second player crashed it, the others stood still or were loose parts) and without
+// those that closed the game (ObjectGuard).
 bool IsAllowed(const std::string& aPath);
 // A template that turned out to be a character when created (prop packs' lists, typed paths): never offered again
 // (remembered in scene_props_excluded.txt).

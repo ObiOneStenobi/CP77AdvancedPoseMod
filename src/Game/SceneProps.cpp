@@ -2,6 +2,7 @@
 
 #include "Core/Log.hpp"
 #include "Core/Runtime.hpp"
+#include "Game/ObjectGuard.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -22,6 +23,7 @@ struct Prop
 
 std::vector<Prop> g_props;
 std::unordered_set<std::string> g_excluded; // lower case, backslashes
+std::unordered_set<std::string> g_listed;   // the paths of g_props, lower case, backslashes
 bool g_loaded = false;
 
 std::filesystem::path ExcludedFile()
@@ -64,7 +66,8 @@ bool IsAllowedLower(const std::string& aLower)
     const std::string file = slash == std::string::npos ? path : path.substr(slash + 1);
     // Characters and their pieces (garments, heads, crowd...) are left out: they stand still in a T pose or as loose
     // parts (test 20/11), and the player's own crash the game.
-    return path.find("characters\\") == std::string::npos && file.rfind("player_", 0) != 0 && !g_excluded.contains(path);
+    return path.find("characters\\") == std::string::npos && file.rfind("player_", 0) != 0 &&
+           !g_excluded.contains(path) && !APM::ObjectGuard::Crashed(0, path);
 }
 
 std::string Normalized(const std::string& aPath)
@@ -84,12 +87,11 @@ void Load()
     std::error_code ec;
     ReadLines(ExcludedFile(), [](const std::string& aLine) { g_excluded.insert(Normalized(aLine)); });
 
-    std::unordered_set<std::string> seen;
     const auto add = [&](const std::string& aLine, bool aMod)
     {
         const std::string lower = Lower(aLine);
         if (lower.size() < 5 || lower.substr(lower.size() - 4) != ".ent" || !IsAllowedLower(lower) ||
-            !seen.insert(Normalized(lower)).second)
+            !g_listed.insert(Normalized(lower)).second)
         {
             return false;
         }
@@ -149,7 +151,8 @@ namespace APM::SceneProps
 bool IsAllowed(const std::string& aPath)
 {
     Load();
-    return IsAllowedLower(Lower(aPath));
+    const std::string path = Normalized(aPath);
+    return g_listed.contains(path) && IsAllowedLower(path);
 }
 
 void Exclude(const std::string& aPath)

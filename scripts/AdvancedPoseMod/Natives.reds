@@ -95,10 +95,31 @@ public native func APM_ScenePropResult(index: Int32) -> Int32
 public native func APM_ScenePropPath(prop: Int32) -> String
 // From a prop pack (not the base game list)
 public native func APM_ScenePropIsMod(prop: Int32) -> Bool
-// False for templates that must not be created (the player's own: a second player crashes the game).
+// Only listed templates can be created: not characters, nor those that closed the game before
 public native func APM_ScenePropAllowed(path: String) -> Bool
 // A template that turned out to be a character when created: left out from now on (scene_props_excluded.txt)
 public native func APM_ScenePropExclude(path: String)
+// Objects that close the game when created: an item (its record number, the name only for messages) or a scene prop
+// (record 0, its path). Each one is noted in a file before it is created the first time in a session; if the game
+// closes then, it is left out from the next start (objects_that_crashed.txt).
+public native func APM_ObjectCrashed(record: Uint64, name: String) -> Bool
+// Before creating it: false while another one is being watched (try again at the next update)
+public native func APM_ObjectTryBegin(record: Uint64, name: String) -> Bool
+// It is in the scene (created), or was taken away before it appeared
+public native func APM_ObjectSeen(record: Uint64, name: String, created: Bool)
+public native func APM_ObjectGuardUpdate()
+public native func APM_ObjectGuardClear()
+// The object left out at this start (once), "" none
+public native func APM_ObjectCrashNotice() -> String
+// Test of every object ([Probe] TestObjects=1, probe\objects_test.txt): the next group of scene props to create, the
+// items one at a time (false = already tested), what came of each one
+public native func APM_ObjectTestEnabled() -> Bool
+public native func APM_ObjectTestNextGroup(max: Int32) -> Int32
+public native func APM_ObjectTestPath(index: Int32) -> String
+public native func APM_ObjectTestBeginItem(record: Uint64, name: String) -> Bool
+public native func APM_ObjectTestResult(index: Int32, result: String)
+public native func APM_ObjectTestCancel()
+public native func APM_ObjectTestProgress() -> String
 // Favorites of the item picker (favorites.txt), in the order they were starred: an item (record, path "") or a scene
 // prop (record 0, its path)
 public native func APM_FavoriteCount() -> Int32

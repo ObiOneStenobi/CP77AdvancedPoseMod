@@ -8,6 +8,8 @@
 #include "Game/EngineLayout.hpp"
 #include "Game/PhotoModeMenuGuard.hpp"
 #include "Game/PhotoModeTracker.hpp"
+#include "Game/ObjectGuard.hpp"
+#include "Game/ObjectTest.hpp"
 #include "Game/SceneProps.hpp"
 #include "Game/VanillaRecords.hpp"
 #include "Pose/PhysicsBones.hpp"
@@ -580,6 +582,116 @@ void ScenePropIsMod(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
     RED4ext::GetParameter(aFrame, &prop);
     aFrame->code++;
     Return(aOut, prop >= 0 && APM::SceneProps::IsFromMod(static_cast<size_t>(prop)));
+}
+
+// --- Objects that close the game (Game/ObjectGuard) and the test of all of them (Game/ObjectTest) --------------------
+// An object: an item (its record number, the name only for the messages) or a scene prop (record 0, its path).
+
+template<typename F>
+void WithObject(CStackFrame* aFrame, F&& aBody)
+{
+    uint64_t record = 0;
+    CString name;
+    RED4ext::GetParameter(aFrame, &record);
+    RED4ext::GetParameter(aFrame, &name);
+    aFrame->code++;
+    aBody(record, std::string(name.c_str()));
+}
+
+void ObjectCrashed(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    WithObject(aFrame, [&](uint64_t aRecord, const std::string& aName)
+               { Return(aOut, APM::ObjectGuard::Crashed(aRecord, aName)); });
+}
+
+void ObjectTryBegin(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    WithObject(aFrame, [&](uint64_t aRecord, const std::string& aName)
+               { Return(aOut, APM::ObjectGuard::TryBegin(aRecord, aName)); });
+}
+
+void ObjectSeen(IScriptable*, CStackFrame* aFrame, void*, int64_t)
+{
+    uint64_t record = 0;
+    CString name;
+    bool created = true;
+    RED4ext::GetParameter(aFrame, &record);
+    RED4ext::GetParameter(aFrame, &name);
+    RED4ext::GetParameter(aFrame, &created);
+    aFrame->code++;
+    APM::ObjectGuard::Seen(record, name.c_str(), created);
+}
+
+void ObjectGuardUpdate(IScriptable*, CStackFrame* aFrame, void*, int64_t)
+{
+    aFrame->code++;
+    APM::ObjectGuard::Update();
+}
+
+void ObjectGuardClear(IScriptable*, CStackFrame* aFrame, void*, int64_t)
+{
+    aFrame->code++;
+    APM::ObjectGuard::Clear();
+}
+
+void ObjectCrashNotice(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    aFrame->code++;
+    Return(aOut, CString(APM::ObjectGuard::TakeNotice().c_str()));
+}
+
+void ObjectTestEnabled(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    aFrame->code++;
+    Return(aOut, APM::ObjectTest::Enabled());
+}
+
+void ObjectTestNextGroup(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    int32_t max = 0;
+    RED4ext::GetParameter(aFrame, &max);
+    aFrame->code++;
+    Return(aOut, static_cast<int32_t>(APM::ObjectTest::NextGroup(static_cast<size_t>(std::max(1, max))).size()));
+}
+
+void ObjectTestPath(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    int32_t index = 0;
+    RED4ext::GetParameter(aFrame, &index);
+    aFrame->code++;
+    const auto& group = APM::ObjectTest::Group();
+    Return(aOut, CString(index >= 0 && index < static_cast<int32_t>(group.size()) ? group[index].c_str() : ""));
+}
+
+void ObjectTestBeginItem(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    WithObject(aFrame, [&](uint64_t aRecord, const std::string& aName)
+               { Return(aOut, APM::ObjectTest::BeginItem(aRecord, aName)); });
+}
+
+void ObjectTestResult(IScriptable*, CStackFrame* aFrame, void*, int64_t)
+{
+    int32_t index = 0;
+    CString result;
+    RED4ext::GetParameter(aFrame, &index);
+    RED4ext::GetParameter(aFrame, &result);
+    aFrame->code++;
+    if (index >= 0)
+    {
+        APM::ObjectTest::Result(static_cast<size_t>(index), result.c_str());
+    }
+}
+
+void ObjectTestCancel(IScriptable*, CStackFrame* aFrame, void*, int64_t)
+{
+    aFrame->code++;
+    APM::ObjectTest::Cancel();
+}
+
+void ObjectTestProgress(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    aFrame->code++;
+    Return(aOut, CString(APM::ObjectTest::Progress().c_str()));
 }
 
 // Scene prop (.ent path, "" = none) in a hand of a character: part of the pose (saved, undo).
@@ -2192,6 +2304,19 @@ void Register()
     ::Register("APM_ScenePropIsMod", &ScenePropIsMod, "Bool", {{"Int32", "prop"}});
     ::Register("APM_ScenePropAllowed", &ScenePropAllowed, "Bool", {{"String", "path"}});
     ::Register("APM_ScenePropExclude", &ScenePropExclude, nullptr, {{"String", "path"}});
+    ::Register("APM_ObjectCrashed", &ObjectCrashed, "Bool", {{"Uint64", "record"}, {"String", "name"}});
+    ::Register("APM_ObjectTryBegin", &ObjectTryBegin, "Bool", {{"Uint64", "record"}, {"String", "name"}});
+    ::Register("APM_ObjectSeen", &ObjectSeen, nullptr, {{"Uint64", "record"}, {"String", "name"}, {"Bool", "created"}});
+    ::Register("APM_ObjectGuardUpdate", &ObjectGuardUpdate, nullptr, {});
+    ::Register("APM_ObjectGuardClear", &ObjectGuardClear, nullptr, {});
+    ::Register("APM_ObjectCrashNotice", &ObjectCrashNotice, "String", {});
+    ::Register("APM_ObjectTestEnabled", &ObjectTestEnabled, "Bool", {});
+    ::Register("APM_ObjectTestNextGroup", &ObjectTestNextGroup, "Int32", {{"Int32", "max"}});
+    ::Register("APM_ObjectTestPath", &ObjectTestPath, "String", {{"Int32", "index"}});
+    ::Register("APM_ObjectTestBeginItem", &ObjectTestBeginItem, "Bool", {{"Uint64", "record"}, {"String", "name"}});
+    ::Register("APM_ObjectTestResult", &ObjectTestResult, nullptr, {{"Int32", "index"}, {"String", "result"}});
+    ::Register("APM_ObjectTestCancel", &ObjectTestCancel, nullptr, {});
+    ::Register("APM_ObjectTestProgress", &ObjectTestProgress, "String", {});
     ::Register("APM_FavoriteCount", &FavoriteCount, "Int32", {});
     ::Register("APM_FavoriteRecord", &FavoriteRecord, "Uint64", {{"Int32", "index"}});
     ::Register("APM_FavoritePath", &FavoritePath, "String", {{"Int32", "index"}});

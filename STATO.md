@@ -901,6 +901,23 @@ Restano: più di 4 attori (dopo la 1.6.0); viso fermo nel veicolo, pulsante che 
 - GameLookAt=1 con Photo Mode Tools; Immersive Third Person con la posa attiva.
 Verifica script per la 2.51 non completa: serve Codeware 1.23.0 (2,7 MB, da approvare).
 
+## Oggetti che possono far crashare (26/12): FATTO, da provare in gioco
+Causa dei tre crash del 20/11 (dump aperti con cdb): stesso difetto. Funzioni che leggono un campo di un record TweakDB
+(+0x33FC7C, +0x33FE0C, +0x33F1A8, chiamano game::data::GetTweakDB +0x33FF64) su un record nullo: una prop nasce dal solo
+template, senza record, e PlayerPuppet / mappa / veicoli lo leggono senza controllare.
+- SceneProps::IsAllowed: si creano solo i template dell'elenco (prima pose salvate e preferiti potevano crearne altri).
+- scene_props.txt 9.176 -> 8.932: tolte 55 armi / oggetti a terra (leggono la propria scheda) e 189 con componenti di veicoli,
+  IA, movimento, inventari, torrette, ascensori o centraline (RISKY_COMPONENTS in tools/scene_props_list.py).
+- Oggetti in mano: fuori teste e braccia del giocatore, claymore_mine, kurt_npc_throwable_knife (IsLeftOutModel).
+- src/Game/ObjectGuard: ogni oggetto mai visto nella sessione è scritto in object_being_created.txt prima di crearlo, tolto
+  0,5 s dopo che è apparso; se il file c'è ancora al riavvio va in objects_that_crashed.txt e non si offre più. Uno alla volta
+  (il secondo oggetto di una posa arriva ~0,6 s dopo).
+- src/Game/ObjectTest + UpdateObjectTest: [Probe] TestObjects=1 (config.ini del gioco) crea e toglie da solo tutte le voci Scene a
+  gruppi di 8, poi gli oggetti in mano uno a uno; registro probe\objects_test.txt ("crash" = colpevole), riprende dopo un
+  crash. Dopo la prova: togliere i colpevoli da scene_props.txt (dist, dist231, dist251) e rimettere TestObjects=0.
+  Prova a banco del registro con crash simulati: ok. Copiato nel gioco (2.31) il 26/12, mai avviato. Con probe\objects_test_list.txt si prova un altro elenco (per esempio
+  le 244 voci tolte, copia in release\scene_props_tolte_26-12.txt).
+
 ## Note
 - Cartella download Vortex: C:\Users\ObiOneStenobi\AppData\Roaming\Vortex\downloads\cyberpunk2077
 - Gioco: C:\Program Files (x86)\Steam\steamapps\common\Cyberpunk 2077

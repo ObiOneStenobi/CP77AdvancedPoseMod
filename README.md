@@ -226,7 +226,9 @@ closer.
 - Moving a whole finger keeps the extra bend of its segments.
 
 Developers: `cet/` holds a debug window for Cyber Engine Tweaks with raw bone access (not part of the release
-package). `config.ini` `[Debug] Log=1` writes detailed diagnostics to the log, `[Probe] DumpRig=1` writes the skeletons
+package). `config.ini` `[Debug] Log=1` writes detailed diagnostics to the log, `[Probe] TestObjects=1` tries every object of
+the item list in Photo Mode, to find those that close the game (`probe\objects_test.txt`; it goes on from there after a
+crash), `[Probe] DumpRig=1` writes the skeletons
 to `probe\`.
 
 Pose files are written to `<game>\red4ext\plugins\AdvancedPoseMod\poses\<name>.json`.
@@ -250,6 +252,9 @@ Pose files are written to `<game>\red4ext\plugins\AdvancedPoseMod\poses\<name>.j
   anyway (at your own risk: if the update moved what the mod reads, the game can crash).
 - Mods that change Photo Mode's Look at camera (e.g. to hold the look still) are overridden while it is set to
   "camera": `config.ini` `[Compatibility] GameLookAt=1` leaves the head and the back to the game's own turn.
+- Some objects (above all from other mods) can close the game when they are created. If the game closes right then, that
+  object is left out from the next start: `objects_that_crashed.txt` in the plugin folder lists them (delete a line to
+  have that object back).
 
 ## Translations
 

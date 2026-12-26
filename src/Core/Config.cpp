@@ -55,6 +55,7 @@ void Load()
     v.probePhysicsTestBone = ReadString(file, L"Probe", L"PhysicsTestBone");
     v.probePhysicsTestAngle =
         static_cast<float>(std::atof(ReadString(file, L"Probe", L"PhysicsTestAngle").c_str()));
+    v.probeTestObjects = ReadBool(file, L"Probe", L"TestObjects", v.probeTestObjects);
     v.debugLog = ReadBool(file, L"Debug", L"Log", v.debugLog);
     v.allowUnknownGameVersion = ReadBool(file, L"Compatibility", L"AllowUnknownGameVersion", v.allowUnknownGameVersion);
     v.gameLookAt = ReadBool(file, L"Compatibility", L"GameLookAt", v.gameLookAt);
@@ -71,6 +72,10 @@ void Load()
     if (v.probeFaceTracks)
     {
         Log::Info("Config: face track probe on, track '%s' + %.2f", v.probeFaceTrack.c_str(), v.probeFaceTrackWeight);
+    }
+    if (v.probeTestObjects)
+    {
+        Log::Info("Config: object test on");
     }
     if (v.probePhysics)
     {
