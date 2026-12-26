@@ -113,6 +113,8 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Tip-GizmoRotate", "Rotate (Ctrl+3): rings on the selected part. Markers only select");
         this.Text("APM-Tip-AxesLocal", "Axes (Ctrl+4): Local, the part's own (they turn with it). Click for Global");
         this.Text("APM-Tip-AxesGlobal", "Axes (Ctrl+4): Global, the character's (fixed). Click for Local");
+        this.Text("APM-Button-ModePose", "Pose");
+        this.Text("APM-Tip-ModePose", "Pose the body, the hair, the breasts and the clothes: a saved pose holds them all");
         this.Text("APM-Button-ModeBody", "Body");
         this.Text("APM-Tip-ModeBody", "Pose the body: parts, IK, poses, items");
         this.Text("APM-Button-ModeFace", "Face");
@@ -168,6 +170,7 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Button-Load", "Load");
         this.Text("APM-Button-Rename", "Rename");
         this.Text("APM-Button-Delete", "Delete");
+        this.Text("APM-Tip-LoadScope", "What Load takes from the pose: everything it holds, or only the section shown (the rest stays as it is)");
         this.Text("APM-Title-InHand", "In hand");
         this.Text("APM-Label-RightHand", "Right");
         this.Text("APM-Tip-ItemRestore", "Give back the item of the Photo Mode pose");
@@ -217,9 +220,18 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Tip-FaceRowReset", "Back to the value of the Photo Mode expression");
         this.Text("APM-Label-EditedExpression", "- edited Photo Mode expression");
         this.Text("APM-Label-PhotoModeExpression", "- Photo Mode expression");
+        this.Text("APM-Button-LoadAll", "Load: everything");
+        this.Text("APM-Button-LoadHair", "Load: hair only");
+        this.Text("APM-Button-LoadBreasts", "Load: breasts only");
+        this.Text("APM-Button-LoadClothes", "Load: clothes only");
+        this.Text("APM-Button-LoadBody", "Load: body only");
+        this.Text("APM-Msg-NoHairInPose", "This pose has no hair edits for this hairstyle");
+        this.Text("APM-Msg-NoBreastsInPose", "This pose has no breast edits");
+        this.Text("APM-Msg-NoClothesInPose", "This pose has no edits for these clothes");
         this.Text("APM-Folder-BuiltIn", "Built-in");
         this.Text("APM-Button-TPose", "T pose");
         this.Text("APM-Button-APose", "A pose");
+        this.Text("APM-Msg-NeutralBodyOnly", "The T and A poses only pose the body");
         this.Text("APM-Msg-NeutralUnavailable", "Neutral pose not available");
         this.Text("APM-Msg-HandPoseNoHand", "Open the tab of a hand (or of its arm) first");
         this.Text("APM-Msg-TypingUnavailable", "Typing is not available");

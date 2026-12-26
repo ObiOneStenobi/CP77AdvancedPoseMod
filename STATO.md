@@ -918,6 +918,18 @@ template, senza record, e PlayerPuppet / mappa / veicoli lo leggono senza contro
   Prova a banco del registro con crash simulati: ok. Copiato nel gioco (2.31) il 26/12, mai avviato. Con probe\objects_test_list.txt si prova un altro elenco (per esempio
   le 244 voci tolte, copia in release\scene_props_tolte_26-12.txt).
 
+## Menu a due livelli e caricamento parziale (26/12): FATTO, da provare in gioco
+- Riga in alto Pose | Face (ognuno la sua libreria); sotto Pose: Body | Hair | Breasts | Clothes, stesse pose, libreria sempre in
+  fondo (stessa cartella e selezione). Hands e oggetti in mano solo in Body. "Pose" riapre l'ultima sezione (m_poseSection).
+- Pulsante "Load: everything / ... only" (m_loadSectionOnly, di sessione): APM_LoadPoseSection(nome, sezione) -> 0 non caricata,
+  1 caricata, 2 niente di quella sezione. PoseOverrides::LoadSection: Body = scheletro principale + IK + oggetti (capelli,
+  seno e vestiti restano); 0-2 = solo quelle ossa, le altre catene ferme ricordate in S().held prima del caricamento perché
+  heldGeneration le fa riprendere tutte (vale anche per Annulla). T / A pose con "body only" lasciano capelli e vestiti.
+- Da provare: ogni sezione con Load everything / only, Annulla dopo un caricamento parziale, posa di un'altra acconciatura.
+- Prova a banco (35 controlli: sezioni, Annulla / Ripeti più volte, posa spenta, formato dei file uguale a prima) e revisione
+  indipendente: ok. Un osso con pin World caricato su un corpo diverso viene tirato dov'era in quella posa (scritto nel README).
+- NON copiato nel gioco (prova automatica degli oggetti in corso): DLL e script vanno copiati insieme.
+
 ## Note
 - Cartella download Vortex: C:\Users\ObiOneStenobi\AppData\Roaming\Vortex\downloads\cyberpunk2077
 - Gioco: C:\Program Files (x86)\Steam\steamapps\common\Cyberpunk 2077

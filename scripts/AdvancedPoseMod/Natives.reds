@@ -45,6 +45,9 @@ public native func APM_IsEnabled() -> Bool
 // Pose files: red4ext/plugins/AdvancedPoseMod/poses/<name>.json; names of files in subfolders include them ("Folder/Name")
 public native func APM_SavePose(name: String) -> Bool
 public native func APM_LoadPose(name: String) -> Bool
+// One section of a pose, the rest stays as it is: -1 body (with IK and the items in hand), 0 hair, 1 breasts, 2 clothes
+// (as APM_PartCategory). 0 = could not load, 1 = loaded, 2 = nothing of that section in it for this character.
+public native func APM_LoadPoseSection(name: String, section: Int32) -> Int32
 // Refreshes the list of saved poses and returns its size
 public native func APM_GetPoseCount() -> Int32
 public native func APM_GetPoseName(index: Int32) -> String
@@ -166,8 +169,9 @@ public native func APM_IsMirror() -> Bool
 // Joint limits: rotations stay within natural ranges (on by default)
 public native func APM_SetLimits(limits: Bool)
 public native func APM_AreLimitsOn() -> Bool
-// Replaces the Photo Mode pose with a T pose (or an A pose), clearing the edits
-public native func APM_SetNeutralPose(armsDown: Bool) -> Bool
+// Replaces the Photo Mode pose with a T pose (or an A pose), clearing the edits (bodyOnly: not those of the hair,
+// breasts and clothes)
+public native func APM_SetNeutralPose(armsDown: Bool, bodyOnly: Bool) -> Bool
 // Turns a part (an eye) to look at a model-space point
 public native func APM_GizmoAimPart(part: Int32, modelTarget: Vector4) -> Bool
 // Mouse wheel kept from the game while captured; ConsumeWheel returns the sum since the last call (120 per notch)

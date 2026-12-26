@@ -212,8 +212,9 @@ std::filesystem::path GetPoseDirectory();
 bool Save(const std::string& aName);
 // Name of the full pose currently replacing the Photo Mode pose, empty if none.
 std::string GetBasePoseName();
-// Replaces the Photo Mode pose with a neutral one ("T" = reference pose, "A" = arms lowered), clearing the edits.
-bool SetNeutralPose(bool aArmsDown);
+// Replaces the Photo Mode pose with a neutral one ("T" = reference pose, "A" = arms lowered), clearing the edits (with
+// aBodyOnly those of the hair, breasts and clothes stay).
+bool SetNeutralPose(bool aArmsDown, bool aBodyOnly = false);
 
 // Face pose values (see FaceWeights); part of undo / redo. A negative value unsets the pose.
 void SetFaceWeight(size_t aPose, float aWeight);
@@ -243,6 +244,17 @@ bool Redo();
 bool CanUndo();
 bool CanRedo();
 bool Load(const std::string& aName);
+// Loads one section of a pose, the rest stays as it is: the body (with IK and the items in hand), or the hair (0),
+// breasts (1) or clothes (2) as in CatalogEntry::category.
+constexpr int32_t SectionAll = -2;
+constexpr int32_t SectionBody = -1;
+enum class LoadResult : int32_t
+{
+    Failed = 0,
+    Loaded = 1,
+    Nothing = 2, // the pose has no edits of that section, or only of bones this character does not have
+};
+LoadResult LoadSection(const std::string& aName, int32_t aSection);
 bool Delete(const std::string& aName);
 // Saves under the first free name "Pose 001", "Pose 002", ... and returns it (empty on failure).
 std::string SaveNew(const std::string& aFolder);

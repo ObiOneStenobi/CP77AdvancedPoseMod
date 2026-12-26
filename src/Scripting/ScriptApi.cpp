@@ -358,6 +358,17 @@ void LoadPose(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
     Return(aOut, APM::Pose::PoseOverrides::Load(name.c_str()));
 }
 
+void LoadPoseSection(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    CString name;
+    int32_t section = APM::Pose::PoseOverrides::SectionBody;
+    RED4ext::GetParameter(aFrame, &name);
+    RED4ext::GetParameter(aFrame, &section);
+    aFrame->code++;
+    const int32_t shown = std::clamp(section, APM::Pose::PoseOverrides::SectionBody, 2);
+    Return(aOut, static_cast<int32_t>(APM::Pose::PoseOverrides::LoadSection(name.c_str(), shown)));
+}
+
 void GetPoseCount(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
 {
     aFrame->code++;
@@ -1214,9 +1225,11 @@ void IsMirror(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
 void SetNeutralPose(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
 {
     bool armsDown = false;
+    bool bodyOnly = false;
     RED4ext::GetParameter(aFrame, &armsDown);
+    RED4ext::GetParameter(aFrame, &bodyOnly);
     aFrame->code++;
-    const bool done = APM::Pose::PoseOverrides::SetNeutralPose(armsDown);
+    const bool done = APM::Pose::PoseOverrides::SetNeutralPose(armsDown, bodyOnly);
     APM::Ui::PhotoModeUi::RequestRefresh();
     Return(aOut, done);
 }
@@ -2280,6 +2293,7 @@ void Register()
 
     ::Register("APM_SavePose", &SavePose, "Bool", {{"String", "name"}});
     ::Register("APM_LoadPose", &LoadPose, "Bool", {{"String", "name"}});
+    ::Register("APM_LoadPoseSection", &LoadPoseSection, "Int32", {{"String", "name"}, {"Int32", "section"}});
     ::Register("APM_GetPoseCount", &GetPoseCount, "Int32", {});
     ::Register("APM_GetPoseName", &GetPoseName, "String", {{"Int32", "index"}});
     ::Register("APM_DeletePose", &DeletePose, "Bool", {{"String", "name"}});
@@ -2351,7 +2365,7 @@ void Register()
     ::Register("APM_IsMirror", &IsMirror, "Bool", {});
     ::Register("APM_SetLimits", &SetLimits, nullptr, {{"Bool", "limits"}});
     ::Register("APM_AreLimitsOn", &AreLimitsOn, "Bool", {});
-    ::Register("APM_SetNeutralPose", &SetNeutralPose, "Bool", {{"Bool", "armsDown"}});
+    ::Register("APM_SetNeutralPose", &SetNeutralPose, "Bool", {{"Bool", "armsDown"}, {"Bool", "bodyOnly"}});
     ::Register("APM_GizmoAimPart", &GizmoAimPart, "Bool", {{"Int32", "part"}, {"Vector4", "modelTarget"}});
     ::Register("APM_SetCameraModel", &SetCameraModel, nullptr,
                {{"Int32", "character"}, {"Vector4", "position"}, {"Vector4", "forward"}, {"Vector4", "up"}});

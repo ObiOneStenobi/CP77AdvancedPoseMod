@@ -78,7 +78,9 @@ Open Photo Mode and click **Pose editor** (top left).
   Below them icon buttons (rest the mouse on any button for a moment to see a tooltip above it): **Undo**, **Redo**,
   **Mirror**, **Joint limits**, **Auto IK**, the gizmo mode (**Direct** / **Move** / **Rotate** and the axes, see
   Gizmos), and at the far right **Reset** (click twice: the part shown, Body or Face, back to the Photo Mode one).
-  **?** opens the info window (marker legend and shortcuts). Under them **Body / Face** picks what the panel edits.
+  **?** opens the info window (marker legend and shortcuts). Under them **Pose / Face** picks what the panel edits,
+  each with its own library at the bottom (saved poses, saved expressions). **Pose** has four sections, **Body**,
+  **Hair**, **Breasts** and **Clothes**: they share the same saved poses.
 - **Reset** (next to the selected part's name) undoes every edit of that part; a pinned hand / foot goes back to where
   the pose puts it (the pin stays). **Right-click a marker** does the same for its part. A small blue dot marks the
   edited parts and the tabs that hold them (a loaded pose or T / A pose alone does not count). Choosing an IK limb also selects that hand / foot above. The IK limb buttons get an orange frame,
@@ -97,7 +99,11 @@ Open Photo Mode and click **Pose editor** (top left).
   **Rename** or **Delete** it (overwrite and delete ask for a second click; a pose stays in its folder). While a name
   is being typed, the keyboard only writes the name (Photo Mode keys are ignored); names use letters, digits, spaces,
   `-` and `_`. Saved expressions (`expressions`) are browsed the same way.
-- **Hand poses** (**Hands** tab of the Poses section): a second library,
+- **Load: everything** (button under the pose buttons) is what **Load** takes from the pose. Click it for **only** the
+  section shown: in Hair, just the hair of the pose; in Body, the body with IK and the items in hand, while the hair, breasts and clothes stay as you
+  posed them. Saving always keeps all four sections. Hair and clothing edits fit the hairstyle / garment they were made on,
+  and a bone pinned to World is pulled to where it was in that pose.
+- **Hand poses** (**Hands** tab of the Poses section, in Body): a second library,
   `hands\*.json`, with the palm and fingers of one hand, after the built-in presets (Open, Relaxed, Fist, Point, Grip). Open the tab of a hand (or of its arm), then **Save new**, **Overwrite** or **Load** work on that hand;
   one file poses either hand (the rig is mirrored). Rename, delete, pages and subfolders work as for the poses.
 - Every time Photo Mode opens it starts from the game's pose: the edits, held items, Mirror and undo history of the
@@ -189,7 +195,7 @@ closer.
   added by other mods follow like the neutral one. Added characters use their own expression (NPC page).
 - **Saved poses folder**: the folder icon on the Poses section opens the folder of the saved poses, to share the
   files (in full screen the game is minimized).
-- **Face** (Body / Face selector): the game's own face poses (brows, eyelids, nose, cheeks, lips, jaw, ears, tongue; 13
+- **Face** (Pose / Face selector): the game's own face poses (brows, eyelids, nose, cheeks, lips, jaw, ears, tongue; 13
   rows per page, L+R moves both sides, the left / right rows are bipolar sliders). The rows show the Photo Mode
   expression; moving one sets that pose, and the game's facial solver applies it with its corrective poses and each
   head's own shapes (as CDPR's animations do). The dot marks the zones changed from Photo Mode; a row's reset button

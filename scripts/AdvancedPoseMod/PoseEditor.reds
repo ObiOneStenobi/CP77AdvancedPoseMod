@@ -360,7 +360,8 @@ public class APM_PoseEditor extends IScriptable {
     private let m_libraryFolders: array<String>; // open folder per library (index LibraryKind())
     private let m_posePage: Int32;
     private let m_selectedPose: String;
-    private let m_handLibrary: Bool; // Body mode: the list shows the hand poses (Hands tab) instead of the body poses
+    private let m_handLibrary: Bool; // Body section: the list shows the hand poses (Hands tab) instead of the poses
+    private let m_loadSectionOnly: Bool; // Load takes only the section shown from a pose (body, hair, breasts or clothes)
     private let m_libraryTabs: wref<inkCanvas>; // Body / Hands tabs of the list (Body mode)
     private let m_partTitle: wref<inkText>;
     private let m_posesTitle: wref<inkText>;
@@ -377,12 +378,13 @@ public class APM_PoseEditor extends IScriptable {
     private let m_sectionPoses: wref<inkCanvas>;
     private let m_posesBody: wref<inkCanvas>;
     private let m_sectionItems: wref<inkCanvas>;
-    private let m_sectionMode: wref<inkCanvas>;   // Body / Face: the panel shows the body sections or the face section
+    private let m_sectionMode: wref<inkCanvas>;   // Pose / Face, and the sections of Pose: Body / Hair / Breasts / Clothes
     private let m_faceMode: Bool;
     // Hair / Breasts / Clothes modes: the physics bones, listed after the body parts in the part list (7701). The
     // list changes at runtime (other character, hair, outfit): APM_PhysicsRevision() tells when.
     private let m_physicsMode: Bool;                  // one of the three physics modes is shown
     private let m_physicsCategory: Int32;             // its category (APM_PartCategory), -1 in Body / Face
+    private let m_poseSection: Int32;                 // section of Pose shown last (as m_physicsCategory): Pose goes back to it
     private let m_physicsPartCategories: array<Int32>; // category per physics part (index part - m_bodyPartCount)
     private let m_physicsSkeletonCategories: array<Int32>;
     private let m_physicsSkeletonSlots: array<Int32>; // skeleton of each skeleton button (-1 none)
@@ -619,9 +621,10 @@ public class APM_PoseEditor extends IScriptable {
         this.m_propRight = true;
         this.m_posesOpen = APM_SessionGet("PosesOpen", 1.0) > 0.5; // open when the game starts
         this.m_faceMode = APM_SessionGet("FaceMode", 0.0) > 0.5;
-        // Physics mode: 0 none, else category + 1 (hair, breasts, clothes)
-        this.m_physicsCategory = this.m_faceMode ? -1 : Cast<Int32>(APM_SessionGet("PhysicsMode", 0.0) + 0.5) - 1;
-        this.m_physicsCategory = Clamp(this.m_physicsCategory, -1, 2);
+        this.m_loadSectionOnly = APM_SessionGet("LoadSectionOnly", 0.0) > 0.5;
+        // Section of Pose: 0 body, else category + 1 (hair, breasts, clothes)
+        this.m_poseSection = Clamp(Cast<Int32>(APM_SessionGet("PhysicsMode", 0.0) + 0.5) - 1, -1, 2);
+        this.m_physicsCategory = this.m_faceMode ? -1 : this.m_poseSection;
         this.m_physicsMode = this.m_physicsCategory >= 0;
         this.m_physicsChain = -1;
         let c = 0;
@@ -878,21 +881,25 @@ public class APM_PoseEditor extends IScriptable {
         this.CreateIconButton(tools, "axes:global", "globe", 412.0, 4.0, this.L("APM-Tip-AxesGlobal", "Axes (Ctrl+4): Global, the character's (fixed). Click for Local"));
         this.CreateIconButton(tools, "resetall", "trash-2", 580.0, 4.0, ""); // tooltip in Refresh: Body or Face
 
-        // Body / Face, then Hair / Breasts / Clothes (the physics bones): the panel shows the body sections below, the
-        // face section or the physics one (filtered to that category)
+        // Pose / Face, each with its own library. Under Pose its sections, which share the saved poses: Body, then Hair /
+        // Breasts / Clothes (the physics bones). The panel shows the body sections below, the face section or the physics
+        // one (filtered to that category).
         let modeRow = this.CreateSection(n"APM_Mode");
         this.m_sectionMode = modeRow;
-        let bodyMode = this.CreateButton(modeRow, "mode:body", this.L("APM-Button-ModeBody", "Body"), 16.0, 4.0, 302.0, 32.0);
+        let poseMode = this.CreateButton(modeRow, "mode:pose", this.L("APM-Button-ModePose", "Pose"), 16.0, 4.0, 302.0, 32.0);
+        this.TipL(poseMode, "APM-Tip-ModePose", "Pose the body, the hair, the breasts and the clothes: a saved pose holds them all");
+        let bodyMode = this.CreateButton(modeRow, "mode:body", this.L("APM-Button-ModeBody", "Body"), 16.0, 40.0, 146.0, 32.0);
         this.TipL(bodyMode, "APM-Tip-ModeBody", "Pose the body: parts, IK, poses, items");
         let faceMode = this.CreateButton(modeRow, "mode:face", this.L("APM-Button-ModeFace", "Face"), 322.0, 4.0, 302.0, 32.0);
         this.TipL(faceMode, "APM-Tip-ModeFace", "Expression editor: the Photo Mode expression, pose by pose");
-        let hairMode = this.CreateButton(modeRow, "mode:hair", this.L("APM-Button-ModeHair", "Hair"), 16.0, 40.0, 199.0, 32.0);
+        let hairMode = this.CreateButton(modeRow, "mode:hair", this.L("APM-Button-ModeHair", "Hair"), 168.0, 40.0, 146.0, 32.0);
         this.TipL(hairMode, "APM-Tip-ModeHair", "Pose the hair bones (the ones moved by physics)");
-        let breastsMode = this.CreateButton(modeRow, "mode:breasts", this.L("APM-Button-ModeBreasts", "Breasts"), 220.0, 40.0, 199.0, 32.0);
+        let breastsMode = this.CreateButton(modeRow, "mode:breasts", this.L("APM-Button-ModeBreasts", "Breasts"), 320.0, 40.0, 146.0, 32.0);
         this.TipL(breastsMode, "APM-Tip-ModeBreasts", "Pose the breasts: each one as a whole, or bone by bone");
-        let clothesMode = this.CreateButton(modeRow, "mode:clothes", this.L("APM-Button-ModeClothes", "Clothes"), 424.0, 40.0, 200.0, 32.0);
+        let clothesMode = this.CreateButton(modeRow, "mode:clothes", this.L("APM-Button-ModeClothes", "Clothes"), 472.0, 40.0, 152.0, 32.0);
         this.TipL(clothesMode, "APM-Tip-ModeClothes", "Pose the clothing bones (the ones moved by physics: coat tails, skirts, straps)");
         // A mark on each mode with edits
+        this.AddDot(poseMode);
         this.AddDot(bodyMode);
         this.AddDot(faceMode);
         this.AddDot(hairMode);
@@ -1078,6 +1085,9 @@ public class APM_PoseEditor extends IScriptable {
         this.CreateButton(posesBody, "load", this.L("APM-Button-Load", "Load"), 446.0, 68.0, 86.0, 30.0);
         this.CreateButton(posesBody, "rename", this.L("APM-Button-Rename", "Rename"), 538.0, 68.0, 86.0, 30.0);
         this.CreateButton(posesBody, "delete", this.L("APM-Button-Delete", "Delete"), 446.0, 102.0, 178.0, 30.0);
+        // What Load takes from a pose; its text follows the section shown (Refresh)
+        let loadScope = this.CreateSmallButton(posesBody, "loadscope", "", 446.0, 136.0, 178.0, 30.0);
+        this.TipL(loadScope, "APM-Tip-LoadScope", "What Load takes from the pose: everything it holds, or only the section shown (the rest stays as it is)");
         // Pages under the list, as in the face rows: < n/N >
         this.CreateButton(posesBody, "pageprev", "<", 16.0, 170.0, 86.0, 30.0);
         this.m_posesPageText = this.CreateText(posesBody, "", 270.0, 168.0, 100.0, 34.0, 22, APM_ColorAccent());
@@ -1165,7 +1175,11 @@ public class APM_PoseEditor extends IScriptable {
         y = this.PlaceSection(this.m_sectionHeader, y, 42.0, true);
         y = this.PlaceSection(this.m_sectionCharacter, y, 46.0, this.HasAddedCharacters());
         y = this.PlaceSection(this.m_sectionTools, y, 38.0, true);
-        y = this.PlaceSection(this.m_sectionMode, y, 76.0, true);
+        y = this.PlaceSection(this.m_sectionMode, y, this.m_faceMode ? 40.0 : 76.0, true);
+        this.ShowButton("mode:body", !this.m_faceMode);
+        this.ShowButton("mode:hair", !this.m_faceMode);
+        this.ShowButton("mode:breasts", !this.m_faceMode);
+        this.ShowButton("mode:clothes", !this.m_faceMode);
         let body = !this.m_faceMode && !this.m_physicsMode;
         let physicsParts = this.m_physicsMode && this.CategoryHasParts(this.m_physicsCategory);
         y = this.PlaceSection(this.m_sectionPart, y, 160.0, body);
@@ -1175,16 +1189,15 @@ public class APM_PoseEditor extends IScriptable {
         let pinned = APM_UiGetValue(7711u) > 0.5;
         this.m_ikRows.SetVisible(pinned);
         y = this.PlaceSection(this.m_sectionIk, y, pinned ? 230.0 : 82.0, body);
-        // The list: body / hand poses under the IK in Body mode, the saved expressions under the face in Face mode.
+        // The list: poses under the section shown (Body: with the hand poses, and the items under it), the saved
+        // expressions under the face in Face mode.
         let tabs = body && this.m_posesOpen;
         this.m_libraryTabs.SetVisible(tabs);
         this.m_posesBody.SetVisible(this.m_posesOpen);
         this.m_posesBody.SetMargin(0.0, (tabs ? 76.0 : 40.0) * s, 0.0, 0.0);
         let libraryHeight = (this.m_posesOpen ? 252.0 : 40.0) + (tabs ? 36.0 : 0.0);
-        if body {
+        if !this.m_faceMode {
             y = this.PlaceSection(this.m_sectionPoses, y, libraryHeight, true);
-        } else if this.m_physicsMode {
-            this.m_sectionPoses.SetVisible(false);
         }
         y = this.PlaceSection(this.m_sectionItems, y, 82.0, body);
         if this.m_faceMode {
@@ -1988,6 +2001,7 @@ public class APM_PoseEditor extends IScriptable {
     }
 
     private func RefreshFace() {
+        this.SetButton("mode:pose", !this.m_faceMode, true);
         this.SetButton("mode:body", !this.m_faceMode && !this.m_physicsMode, true);
         this.SetButton("mode:face", this.m_faceMode, true);
         this.SetButton("face:linked", this.m_faceLinked, true);
@@ -2249,6 +2263,13 @@ public class APM_PoseEditor extends IScriptable {
         }
     }
 
+    private func ShowButton(id: String, visible: Bool) {
+        let button = this.FindButton(id);
+        if IsDefined(button) {
+            button.root.SetVisible(visible);
+        }
+    }
+
     private func FormatValue(row: ref<APM_ValueRow>, value: Float) -> String {
         if row.attribute >= 7800u {
             return IntToString(RoundF(value)); // face pose weight, 0..100
@@ -2420,9 +2441,32 @@ public class APM_PoseEditor extends IScriptable {
 
     // --- Pose library --------------------------------------------------------------------------------------------
 
-    // What the list shows: 0 body poses, 1 hand poses (Hands tab), 2 saved expressions (Face mode).
+    // What the list shows: 0 poses (Body, Hair, Breasts and Clothes share them), 1 hand poses (Hands tab, in Body only),
+    // 2 saved expressions (Face mode).
     private func LibraryKind() -> Int32 {
-        return this.m_faceMode ? 2 : (this.m_handLibrary ? 1 : 0);
+        return this.m_faceMode ? 2 : (this.m_handLibrary && !this.m_physicsMode ? 1 : 0);
+    }
+
+    // Text of the button that picks what Load takes from a pose.
+    private func LoadScopeText() -> String {
+        if !this.m_loadSectionOnly {
+            return APM_Text("APM-Button-LoadAll", "Load: everything");
+        }
+        if this.m_physicsCategory == 0 {
+            return APM_Text("APM-Button-LoadHair", "Load: hair only");
+        }
+        if this.m_physicsCategory == 1 {
+            return APM_Text("APM-Button-LoadBreasts", "Load: breasts only");
+        }
+        return this.m_physicsCategory == 2 ? APM_Text("APM-Button-LoadClothes", "Load: clothes only") : APM_Text("APM-Button-LoadBody", "Load: body only");
+    }
+
+    // Load of one section: the pose has nothing for it. (Hair and clothing bones change with the hairstyle / garment.)
+    private func NothingInPoseText() -> String {
+        if this.m_physicsCategory == 0 {
+            return APM_Text("APM-Msg-NoHairInPose", "This pose has no hair edits for this hairstyle");
+        }
+        return this.m_physicsCategory == 1 ? APM_Text("APM-Msg-NoBreastsInPose", "This pose has no breast edits") : APM_Text("APM-Msg-NoClothesInPose", "This pose has no edits for these clothes");
     }
 
     // Saved files of the list (re-read from the folder).
@@ -2503,7 +2547,9 @@ public class APM_PoseEditor extends IScriptable {
 
     private func LoadBuiltIn(name: String) {
         if Equals(name, "::t") || Equals(name, "::a") {
-            if !APM_SetNeutralPose(Equals(name, "::a")) {
+            if this.m_loadSectionOnly && this.m_physicsMode {
+                this.SetStatus(APM_Text("APM-Msg-NeutralBodyOnly", "The T and A poses only pose the body"));
+            } else if !APM_SetNeutralPose(Equals(name, "::a"), this.m_loadSectionOnly) {
                 this.SetStatus(APM_Text("APM-Msg-NeutralUnavailable", "Neutral pose not available"));
             }
             return;
@@ -4337,6 +4383,7 @@ public class APM_PoseEditor extends IScriptable {
             faceEdited = APM_FaceIsEdited(pose);
             pose += 1;
         }
+        this.SetDot(this.FindButton("mode:pose"), bodyEdited || modeEdited[0] || modeEdited[1] || modeEdited[2]);
         this.SetDot(this.FindButton("mode:body"), bodyEdited);
         this.SetDot(this.FindButton("mode:face"), faceEdited);
         this.SetDot(this.FindButton("mode:hair"), modeEdited[0]);
@@ -4978,6 +5025,13 @@ public class APM_PoseEditor extends IScriptable {
         let hasFile = hasSelection && !this.IsBuiltIn(this.m_selectedPose); // built-in entries can only be loaded
         this.SetButton("overwrite", false, hasFile);
         this.SetButton("load", false, hasSelection);
+        let loadScope = this.FindButton("loadscope");
+        if IsDefined(loadScope) {
+            loadScope.root.SetVisible(kind == 0);
+            loadScope.label.SetText(this.LoadScopeText());
+            loadScope.isSelected = this.m_loadSectionOnly;
+            loadScope.UpdateLook();
+        }
         this.RefreshProps();
         this.RefreshFace();
         this.SetButton("mirror", APM_IsMirror(), true);
@@ -6770,19 +6824,28 @@ public class APM_PoseEditor extends IScriptable {
         } else if Equals(prefix, "mode") {
             let faceMode = Equals(arg, "face");
             let category = Equals(arg, "hair") ? 0 : (Equals(arg, "breasts") ? 1 : (Equals(arg, "clothes") ? 2 : -1));
+            if Equals(arg, "pose") {
+                category = this.m_poseSection; // the section shown last
+            }
+            let libraryBefore = this.LibraryKind();
             if NotEquals(faceMode, this.m_faceMode) {
                 this.m_faceMode = faceMode;
                 APM_SessionSet("FaceMode", this.m_faceMode ? 1.0 : 0.0);
-                this.m_selectedPose = ""; // the list switches between the poses and the expressions
-                this.m_posePage = 0;
-                this.ReloadPoses();
+            }
+            if !faceMode {
+                this.m_poseSection = category;
+                APM_SessionSet("PhysicsMode", Cast<Float>(category + 1));
             }
             if category != this.m_physicsCategory {
                 this.m_physicsCategory = category;
                 this.m_physicsMode = category >= 0;
-                APM_SessionSet("PhysicsMode", Cast<Float>(category + 1));
                 this.m_physicsChain = -1;
                 this.m_physicsPageChain = -1;
+            }
+            if this.LibraryKind() != libraryBefore {
+                this.m_selectedPose = ""; // the list switches between the poses, the hand poses and the expressions
+                this.m_posePage = 0;
+                this.ReloadPoses();
             }
             this.SelectPartForMode(); // a part of that physics category, or a body part in Body / Face
         } else if Equals(prefix, "physskel") {
@@ -6828,6 +6891,9 @@ public class APM_PoseEditor extends IScriptable {
         } else if Equals(id, "poses:folder") {
             let folderKind = this.LibraryKind();
             APM_OpenFolder(folderKind == 2 ? 1 : (folderKind == 1 ? 2 : 0), this.LibraryDiskFolder());
+        } else if Equals(id, "loadscope") {
+            this.m_loadSectionOnly = !this.m_loadSectionOnly;
+            APM_SessionSet("LoadSectionOnly", this.m_loadSectionOnly ? 1.0 : 0.0);
         } else if Equals(prefix, "lib") {
             if NotEquals(Equals(arg, "hands"), this.m_handLibrary) {
                 this.ShowLibrary(Equals(arg, "hands"));
@@ -6929,7 +6995,7 @@ public class APM_PoseEditor extends IScriptable {
                     if !APM_FaceSave(this.m_selectedPose) {
                         this.SetStatus(APM_Text("APM-Msg-ExpressionSaveFailed", "Could not save the expression"));
                     }
-                } else if this.m_handLibrary {
+                } else if this.LibraryKind() == 1 {
                     let overwriteHand = this.HandPoseTarget();
                     if overwriteHand > 0 && !APM_SaveHandPose(this.m_selectedPose, overwriteHand == 2) {
                         this.SetStatus(APM_Text("APM-Msg-PoseSaveFailed", "Could not save the pose"));
@@ -6949,11 +7015,17 @@ public class APM_PoseEditor extends IScriptable {
                 let loaded = true;
                 if this.LibraryKind() == 2 {
                     loaded = APM_FaceLoad(this.m_selectedPose);
-                } else if this.m_handLibrary {
+                } else if this.LibraryKind() == 1 {
                     let loadHand = this.HandPoseTarget();
                     if loadHand > 0 {
                         APM_HistoryCheckpoint();
                         loaded = APM_LoadHandPose(this.m_selectedPose, loadHand == 2);
+                    }
+                } else if this.m_loadSectionOnly {
+                    let result = APM_LoadPoseSection(this.m_selectedPose, this.m_physicsCategory);
+                    loaded = result != 0;
+                    if result == 2 {
+                        this.SetStatus(this.NothingInPoseText());
                     }
                 } else {
                     loaded = APM_LoadPose(this.m_selectedPose);
@@ -6967,7 +7039,7 @@ public class APM_PoseEditor extends IScriptable {
                 if this.m_confirmDelete {
                     if this.LibraryKind() == 2 {
                         APM_FaceDelete(this.m_selectedPose);
-                    } else if this.m_handLibrary {
+                    } else if this.LibraryKind() == 1 {
                         APM_DeleteHandPose(this.m_selectedPose);
                     } else {
                         APM_DeletePose(this.m_selectedPose);

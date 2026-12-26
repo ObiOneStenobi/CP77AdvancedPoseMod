@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <tuple>
 #include <unordered_set>
@@ -584,6 +585,187 @@ std::filesystem::path GetPoseDirectory()
     return GetRuntime().pluginDir / L"poses";
 }
 
+namespace
+{
+// Where the edited hair / breast / clothing chains stand now, before their edits (local transform of all their bones).
+// Chains whose physics stays on are not held.
+std::vector<HeldBone> CollectHeldChains()
+{
+    std::vector<HeldBone> held;
+    const auto current = GetSnapshot();
+    for (const auto& skeleton : GizmoState::GetPhysicsSkeletons())
+    {
+        std::vector<uint8_t> edited(skeleton.bones.size(), 0);
+        for (const auto& bone : current->bones)
+        {
+            for (size_t i = 0; i < skeleton.bones.size(); ++i)
+            {
+                const auto& b = skeleton.bones[i];
+                if (b.hash != bone.boneHash)
+                {
+                    continue;
+                }
+                if (b.chainRoot >= 0 && !bone.keepPhysics)
+                {
+                    edited[b.chainRoot] = 1;
+                }
+                else if (const int32_t g = PhysicsBones::GroupOfVirtual(bone.boneHash); g >= 0) // a group: its members
+                {
+                    for (const auto& member : skeleton.bones)
+                    {
+                        if (member.group == static_cast<int8_t>(g) && member.chainRoot >= 0)
+                        {
+                            edited[member.chainRoot] = 1;
+                        }
+                    }
+                }
+            }
+        }
+        for (const auto& bone : current->bones)
+        {
+            for (const auto& b : skeleton.bones)
+            {
+                if (bone.keepPhysics && b.hash == bone.boneHash && b.chainRoot >= 0)
+                {
+                    edited[b.chainRoot] = 0;
+                }
+            }
+        }
+        for (const auto& b : skeleton.bones)
+        {
+            Math::Quat rotation{};
+            Math::Vec3 translation{};
+            if (b.chainRoot < 0 || !edited[b.chainRoot] || !RED4ext::CName(b.hash).ToString() ||
+                !GizmoState::GetAnimatedLocal(b.hash, rotation, translation))
+            {
+                continue;
+            }
+            held.push_back({b.hash, rotation, {translation.x, translation.y, translation.z}});
+        }
+    }
+    return held;
+}
+
+// Own bones of the selected character's hair (0), breasts (1) or clothes (2); of all three with -1.
+std::unordered_set<uint64_t> PhysicsBonesOf(int32_t aCategory)
+{
+    std::unordered_set<uint64_t> bones;
+    for (const auto& skeleton : GizmoState::GetPhysicsSkeletons())
+    {
+        if (aCategory >= 0 && PhysicsBones::CategoryOf(skeleton.name) != aCategory)
+        {
+            continue;
+        }
+        for (const auto& bone : skeleton.bones)
+        {
+            if (bone.chainRoot >= 0)
+            {
+                bones.insert(bone.hash);
+            }
+        }
+    }
+    for (const auto& group : PhysicsBones::Groups)
+    {
+        if (aCategory < 0 || PhysicsBones::CategoryOf(group.skeleton) == aCategory)
+        {
+            bones.insert(RED4ext::CName(group.name).hash);
+        }
+    }
+    return bones;
+}
+
+// Whether a bone is posed in the Body section (the main skeleton, eyes included) rather than in Hair / Breasts / Clothes.
+class BodyBones
+{
+public:
+    BodyBones()
+    {
+        const auto main = TargetRegistry::GetMainSkeletonBones();
+        m_main.insert(main.begin(), main.end());
+        m_physics = PhysicsBonesOf(-1);
+    }
+
+    bool Contains(uint64_t aHash) const
+    {
+        return m_main.empty() ? !m_physics.contains(aHash) : m_main.contains(aHash);
+    }
+
+private:
+    std::unordered_set<uint64_t> m_main;
+    std::unordered_set<uint64_t> m_physics;
+};
+
+// Hair, breasts or clothes of a pose file, everything else left as it is (one step of the history).
+LoadResult LoadPhysicsSection(const std::string& aName, int32_t aCategory, std::vector<BoneOverride> aBones,
+                              const std::vector<HeldBone>* aHeld)
+{
+    const auto section = PhysicsBonesOf(aCategory);
+    const auto inSection = [&](const auto& aBone) { return section.contains(aBone.boneHash); };
+    std::erase_if(aBones, [&](const auto& aBone) { return !inSection(aBone); });
+    if (aBones.empty())
+    {
+        Log::Info("LoadPose: nothing for section %d of this character in %s", aCategory, aName.c_str());
+        return LoadResult::Nothing;
+    }
+
+    // Every held chain is taken again after a load: the ones of the other sections must find themselves where they are
+    // now (and these too, when the load is undone).
+    const bool shown = IsEnabled();
+    const auto current = CollectHeldChains();
+    {
+        std::scoped_lock lock(g_mutex);
+        auto before = std::make_shared<std::vector<HeldBone>>();
+        std::unordered_set<uint64_t> known;
+        const auto add = [&](const std::vector<HeldBone>& aChains)
+        {
+            std::copy_if(aChains.begin(), aChains.end(), std::back_inserter(*before),
+                         [&](const auto& aBone) { return !known.contains(aBone.boneHash); });
+            for (const auto& bone : aChains)
+            {
+                known.insert(bone.boneHash);
+            }
+        };
+        const auto old = S().held;
+        if (shown)
+        {
+            add(current);
+        }
+        if (old)
+        {
+            add(*old);
+        }
+        if (!shown)
+        {
+            add(current); // Pose off: the physics moves them now, where they were held comes first
+        }
+        S().held = before;
+        for (auto& step : S().undo) // the earlier steps too: going back to them must not take the chains again
+        {
+            if (step.held == old)
+            {
+                step.held = before;
+            }
+        }
+        CheckpointLocked();
+
+        std::erase_if(S().bones, inSection);
+        S().bones.insert(S().bones.end(), std::make_move_iterator(aBones.begin()), std::make_move_iterator(aBones.end()));
+        auto after = std::make_shared<std::vector<HeldBone>>(*before);
+        std::erase_if(*after, inSection);
+        if (aHeld)
+        {
+            std::copy_if(aHeld->begin(), aHeld->end(), std::back_inserter(*after), inSection);
+        }
+        S().held = std::move(after);
+        ++S().heldGeneration;
+        PublishLocked();
+    }
+    S().enabled = true;
+    Log::Info("Pose loaded: %s (section %d only)", aName.c_str(), aCategory);
+    return LoadResult::Loaded;
+}
+} // namespace
+
 bool Save(const std::string& aName)
 {
     // A pose in a subfolder is saved in it ("Some mod/Sitting").
@@ -668,65 +850,14 @@ bool Save(const std::string& aName)
     }
 
     // Where the edited hair / clothing chains are held (local pose of all their bones), so loading it looks the same.
+    if (const auto chains = CollectHeldChains(); !chains.empty())
     {
-        const auto current = GetSnapshot();
         auto& held = root["physicsHeld"] = nlohmann::json::array();
-        for (const auto& skeleton : GizmoState::GetPhysicsSkeletons())
+        for (const auto& bone : chains)
         {
-            std::vector<uint8_t> edited(skeleton.bones.size(), 0);
-            for (const auto& bone : current->bones)
-            {
-                for (size_t i = 0; i < skeleton.bones.size(); ++i)
-                {
-                    const auto& b = skeleton.bones[i];
-                    if (b.hash != bone.boneHash)
-                    {
-                        continue;
-                    }
-                    if (b.chainRoot >= 0 && !bone.keepPhysics)
-                    {
-                        edited[b.chainRoot] = 1;
-                    }
-                    else if (const int32_t g = PhysicsBones::GroupOfVirtual(bone.boneHash); g >= 0) // a group: its members
-                    {
-                        for (const auto& member : skeleton.bones)
-                        {
-                            if (member.group == static_cast<int8_t>(g) && member.chainRoot >= 0)
-                            {
-                                edited[member.chainRoot] = 1;
-                            }
-                        }
-                    }
-                }
-            }
-            for (const auto& bone : current->bones) // chains whose physics stays on are not held
-            {
-                for (const auto& b : skeleton.bones)
-                {
-                    if (bone.keepPhysics && b.hash == bone.boneHash && b.chainRoot >= 0)
-                    {
-                        edited[b.chainRoot] = 0;
-                    }
-                }
-            }
-            for (const auto& b : skeleton.bones)
-            {
-                Math::Quat rotation{};
-                Math::Vec3 translation{};
-                const char* text = RED4ext::CName(b.hash).ToString();
-                if (b.chainRoot < 0 || !edited[b.chainRoot] || !text ||
-                    !GizmoState::GetAnimatedLocal(b.hash, rotation, translation))
-                {
-                    continue;
-                }
-                held.push_back({{"name", text},
-                                {"rotationQuat", std::array<float, 4>{rotation.i, rotation.j, rotation.k, rotation.r}},
-                                {"translation", std::array<float, 3>{translation.x, translation.y, translation.z}}});
-            }
-        }
-        if (held.empty())
-        {
-            root.erase("physicsHeld");
+            held.push_back({{"name", RED4ext::CName(bone.boneHash).ToString()},
+                            {"rotationQuat", std::array<float, 4>{bone.rotation.i, bone.rotation.j, bone.rotation.k, bone.rotation.r}},
+                            {"translation", bone.translation}});
         }
     }
 
@@ -795,18 +926,23 @@ bool Save(const std::string& aName)
 
 bool Load(const std::string& aName)
 {
+    return LoadSection(aName, SectionAll) == LoadResult::Loaded;
+}
+
+LoadResult LoadSection(const std::string& aName, int32_t aSection)
+{
     const std::string& name = aName;
     std::filesystem::path path;
     if (!NamedFiles::Resolve(GetPoseDirectory(), name, path))
     {
         Log::Warn("LoadPose: invalid name: %s", name.c_str());
-        return false;
+        return LoadResult::Failed;
     }
     std::ifstream in(path);
     if (!in)
     {
         Log::Warn("LoadPose: file not found: %s", NamedFiles::ToUtf8(path).c_str());
-        return false;
+        return LoadResult::Failed;
     }
 
     nlohmann::json root;
@@ -817,14 +953,14 @@ bool Load(const std::string& aName)
     catch (const std::exception& e)
     {
         Log::Error("LoadPose: invalid JSON in %s: %s", name.c_str(), e.what());
-        return false;
+        return LoadResult::Failed;
     }
 
     const auto format = root.is_object() ? root.find("format") : root.end();
     if (format == root.end() || !format->is_string() || format->get<std::string>() != PoseFormat)
     {
         Log::Error("LoadPose: %s is not an AdvancedPoseMod pose file", name.c_str());
-        return false;
+        return LoadResult::Failed;
     }
 
     std::vector<BoneOverride> loaded;
@@ -917,7 +1053,7 @@ bool Load(const std::string& aName)
     catch (const std::exception& e)
     {
         Log::Error("LoadPose: malformed bone entry in %s: %s", name.c_str(), e.what());
-        return false;
+        return LoadResult::Failed;
     }
 
     std::shared_ptr<std::vector<HeldBone>> held;
@@ -941,12 +1077,30 @@ bool Load(const std::string& aName)
         }
     }
 
+    if (aSection >= 0)
+    {
+        return LoadPhysicsSection(name, aSection, std::move(loaded), held.get());
+    }
+
+    const bool bodyOnly = aSection == SectionBody;
+    if (bodyOnly)
+    {
+        const BodyBones body;
+        std::erase_if(loaded, [&](const auto& aBone) { return !body.Contains(aBone.boneHash); });
+        const auto current = GetSnapshot(); // the hair, breasts and clothes keep their edits (and where they are held)
+        std::copy_if(current->bones.begin(), current->bones.end(), std::back_inserter(loaded),
+                     [&](const auto& aBone) { return !body.Contains(aBone.boneHash); });
+    }
+
     {
         std::scoped_lock lock(g_mutex);
         CheckpointLocked();
         S().bones = std::move(loaded);
-        S().held = std::move(held);
-        ++S().heldGeneration;
+        if (!bodyOnly)
+        {
+            S().held = std::move(held);
+            ++S().heldGeneration;
+        }
         S().ik = loadedIk;
         S().base = std::move(loadedBase);
         PublishLocked();
@@ -978,9 +1132,9 @@ bool Load(const std::string& aName)
         S().sceneLeft = scene("left");
     }
     S().enabled = true;
-    Log::Info("Pose loaded: %s (%zu edits, %zu base pose bones)", name.c_str(), Count(),
+    Log::Info("Pose loaded: %s (%s%zu edits, %zu base pose bones)", name.c_str(), bodyOnly ? "body only, " : "", Count(),
               GetSnapshot()->base ? GetSnapshot()->base->bones.size() : size_t(0));
-    return true;
+    return LoadResult::Loaded;
 }
 
 void SetFaceWeight(size_t aPose, float aWeight)
@@ -1147,7 +1301,7 @@ bool CanRedo()
     return !S().redo.empty() && SameAsCurrentLocked(S().redoBase);
 }
 
-bool SetNeutralPose(bool aArmsDown)
+bool SetNeutralPose(bool aArmsDown, bool aBodyOnly)
 {
     TargetRegistry::ReferencePose reference;
     if (!TargetRegistry::GetReferencePose(reference))
@@ -1234,14 +1388,20 @@ bool SetNeutralPose(bool aArmsDown)
         base->bones.push_back(bone);
     }
 
+    const BodyBones body;
     {
         std::scoped_lock lock(g_mutex);
         CheckpointLocked();
-        // Keep only the face edits (eyes): everything else starts from the neutral pose.
-        std::erase_if(S().bones, [](const BoneOverride& aBone) { return aBone.boneName.find("Eye") == std::string::npos; });
+        // Keep only the face edits (eyes), and the hair, breasts and clothes with aBodyOnly: everything else starts from
+        // the neutral pose.
+        std::erase_if(S().bones, [&](const BoneOverride& aBone)
+                      { return aBone.boneName.find("Eye") == std::string::npos && !(aBodyOnly && !body.Contains(aBone.boneHash)); });
         S().ik = {};
-        S().held.reset();
-        ++S().heldGeneration;
+        if (!aBodyOnly)
+        {
+            S().held.reset();
+            ++S().heldGeneration;
+        }
         S().base = std::move(base);
         PublishLocked();
     }
