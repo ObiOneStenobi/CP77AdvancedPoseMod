@@ -1,6 +1,6 @@
 # STATO – AdvancedPoseMod 1.6.0 in sviluppo (1.5.0 su Nexus)
 
-Aggiornato: 2026-11-20 (riprendere da "DA FARE (20/11)" in fondo)
+Aggiornato: 2026-12-26 (riprendere da "Controllo totale (26/12)" in fondo, poi "DA FARE (20/11)")
 
 ## Obiettivo 1.4.0
 1. Supporto gioco 2.5 (3.0.88.46235) oltre alla 2.31 (3.0.80.51928).
@@ -788,6 +788,9 @@ palpebre (screenshot, Look at camera spento, mod della testa/viso, slider palpeb
   verificato con la posizione di riposo specchiata entro 3 cm, altrimenti osso proprio alla posizione specchiata
   entro 1 cm; ossa al centro (|x| < 1 cm) senza opposto. Catena senza modifiche (reset) -> ResetBone sull'opposta.
   Pin non specchiati. Ipotesi: spazio modello degli scheletri fisici = quello del corpo (X = sinistra/destra).
+- Prova utente 23/11: la catena dei capelli non segue perfettamente. Aggiunta diagnosi (Log=1, max 1/s) "Mirror
+  physics:": coppie (nome/posizione), scarto della posa di riposo da un'immagine speculare (cm), scarto della rotazione
+  finale dell'osso opposto dallo specchio (gradi, misurato sull'ultimo fotogramma), ossa senza opposto. DLL copiate.
 - 23/11 verifica oggetti senza mesh con WolvenKit (factories\items|quest *.csv -> 580 nomi di entità): 305 con mesh
   proprie, 163 solo aspetti, 36 senza niente, 76 non lette. Ma i template condivisi senza mesh (weapon_root,
   blank_weapon, generic_item_drop, cyberware root) servono a moltissimi oggetti che prendono il modello
@@ -826,6 +829,51 @@ prova props; le props di scena come funzione completa e gli ultimi ritocchi sono
    rinomina espressioni, pagine viso, icone gizmo, centro in Move, anelli al limite, opacità per profondità.
 6. In attesa (scelta dell'utente): pose adattate all'altezza; controllo d'insieme del seno (codice spento in
    PhysicsBones::Groups) e pin catena sui fianchi (2, non offerto).
+
+## Controllo totale (26/12): segnalazioni Nexus + revisione del codice (niente corretto, niente provato in gioco)
+Deciso dall'utente: la prossima versione esce in tre file: 2.31, 2.5 e 2.51 (l'utente può installare la 2.51 quando c'è
+una build da provare). Patch 2.51 uscita l'8/12 = 3.0.88.65183: RED4ext 1.32.3 (minimo 2.51), SDK f9b8e142, redscript
+1.0.6, Codeware 1.22.5 / 1.23.0, CET 1.39.2. PE = PoseEditor.reds. [C] = confermato nel codice, [P] = plausibile.
+1. 2.51, crash all'avvio (molti utenti) [C, da provare sulla 2.51]: Main.cpp ScriptLayoutMatchesGame accetta ogni
+   versione >= 3.0.88 e registra i nativi; CGlobalFunction::Create cerca l'hash CGlobalFunction_ctor, tolto dall'SDK 2.51
+   (tolti anche Memory_Vault_Free, Handle_DecWeakRef, CString_ctor_span...) -> l'SDK mostra un errore e chiude il gioco.
+   Fix: nativi solo sulle versioni in elenco; terza build con SDK f9b8e142; PhotoModeMenuGuard.cpp:241
+   (CBaseFunction_Handlers -> CScriptNativeFunctionMap_NativeFunctions). Indizio dalla DLL non ufficiale di Cak3exe: sulla
+   2.51 la posa di Photo Mode si sceglie solo con POSE OFF -> controllare MenuGuard (cambio posa non visto).
+2. Crash all'uscita: ScriptApi.cpp:127, 152, 1583, 1596 `new (aOut) Handle` senza rilasciare il valore di prima [C]; con
+   PublishCamera (PE:4785, ogni frame) il componente root di V prende riferimenti in più [P: dipende dalla VM, loggare
+   il refcount]; c'è dalla 1.2.0. Fix `*aOut = std::move(handle)`. g_held usato fuori dal lock (PoseProcessor.cpp:1609,
+   1866, 2071) [C]. MeshBones g_tokens mai svuotata [C]. Correzioni del 10/11 (Look at camera, BorrowWeak, oggetti) ancora
+   da pubblicare. Uninitialize non chiama RestorePlayerHands [P]. APM_OnPhotoModeExit prima di wrappedMethod [P].
+3. Palpebre / occhi che scattano: AnimGraphHook.cpp SampleWithFakeVtable, corsa tra thread sul nodo condiviso: chi
+   finisce prima rimette la vtable, l'altro viso perde le tracce per un frame [C la corsa, P il legame]. Fix: copia
+   installata una volta o contatore per nodo, solo per i nostri personaggi. GazeTimeout 250 ms (FacePoses.cpp:177) [P].
+   Palpebre che non si chiudono: L+R salta il secondo occhio se il primo ha già il valore (PhotoModeUi.cpp ~915) [C];
+   sguardo in alto o "Widen" che si sommano a Blink [P].
+4. Marker più in basso nei formati verticali [C, screenshot e log dell'utente: 1728x2160, canvas 3840x4800]: il gioco
+   tiene l'interfaccia 3840x2160 centrata; fix: togliere (Hc - 2160)/2 in ProjectPoint / UnprojectFromScreen, anche
+   layer e calibrazione del cursore. Verificare 16:10 (Steam Deck), 32:9.
+5. File: posa con JSON di forma inattesa -> eccezione fuori dal try, crash (PoseOverrides.cpp:817) [C]; salvataggi senza
+   controllo e con trunc (PoseOverrides.cpp:778, PhotoModeUi.cpp:2483, FacePoses.cpp:932) -> .tmp + rename [C];
+   Overwrite di "Nome (1)" o con accenti crea un altro file (Save usa SanitizeInFolder) [C]; Rename senza scrivere cambia
+   i nomi con caratteri speciali (PE:3724) [C]; Delete/Overwrite/Reset restano armati nascondendo il pannello (PE:2031) o
+   cambiando personaggio [C]; Save new non salva l'oggetto della posa (PE:6475) [C]; testo solo ASCII.
+6. Comandi: braccio oltre 90 gradi di lato scatta (JointLimits.cpp:343, side 100 ma asin +-90), anche con IK [C]; dita sul
+   bordo del limite non si muovono (PhotoModeUi.cpp ~1107) [C]; un clic senza movimento cancella il redo [C]; rotella
+   catturata se il drag si annulla (PE:5902) [C]; Ctrl+Z / tasto destro durante un drag [C]; drag che resta dopo
+   Alt+Tab [P]; tasti rapidi premuti in gioco eseguiti all'apertura di Photo Mode [C]; g_keysDown non svuotata [C].
+7. Ossa fisiche (solo 1.6.0): `held` non azzerato da reset / undo [C]; modifiche cancellate se lo scheletro non è
+   campionato per 3 s (GizmoState.cpp:455, BoneCatalog.cpp:256) [C]; specchio: con fisica accesa copia la posa simulata,
+   pin non specchiati [C], catene fermate su fotogrammi diversi per lato [P]; oltre 8 scheletri / 20 ossa non
+   selezionabili [C]. Il log "Mirror physics:" non è ancora stato prodotto (DLL delle 23:56 del 23/11 mai avviata).
+8. Compatibilità: più di 4 attori (Characters::Count, PMUI + NPC Selector): stato perso quando un puppet cambia slot [C];
+   Immersive Third Person: FreezeAnimation riscrive le trasformazioni intere del root, scala compresa [P]; Photo Mode Tools:
+   Look at camera della mod ignora il blocco dello sguardo [C] -> opzione "gestito dal gioco"; NPC con root diverso da 71
+   ossa scartati senza log [C]; props: un solo m_checkTimer, oggetto escluso per sempre se lo slot è vuoto dopo 3 s [P].
+Causa NON trovata: viso fermo nel veicolo, pulsante Pose editor che sparisce, selettore dei personaggi assente (un
+utente l'ha risolto togliendo una "Boneware patch mod"): servono log con Log=1.
+Già a posto: valore trascinato sopra "0" (1.4.0); nativi 165 / 165 coerenti; dist, dist231 e gioco uguali alle build.
+Ordine proposto delle correzioni (in attesa di ok): 1, 2, 3, 4, 5, 6, 7, 8 (più di 4 attori dopo la 1.6.0).
 
 ## Note
 - Cartella download Vortex: C:\Users\ObiOneStenobi\AppData\Roaming\Vortex\downloads\cyberpunk2077
