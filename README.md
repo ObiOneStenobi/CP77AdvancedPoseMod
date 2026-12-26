@@ -95,12 +95,12 @@ Open Photo Mode and click **Pose editor** (top left).
   **Built-in** folder on top holds the **T pose** and **A pose** (lock: they can only be loaded), then the subfolders
   of `poses` (pose packs can ship in their own folder, so they never overwrite each other), then the poses; `..` goes
   back. **Save new** saves the pose in the open folder and lets you type its
-  name right away (Enter confirms, Esc keeps the default "Pose 001", ...). Select a pose to **Overwrite**, **Load**,
-  **Rename** or **Delete** it (overwrite and delete ask for a second click; a pose stays in its folder). While a name
+  name right away (Enter confirms, Esc keeps the default "Pose 001", ...). Select a pose to **Overwrite**,
+  **Load all**, **Load partial**, **Rename** or **Delete** it (overwrite and delete ask for a second click; a pose stays in its folder). While a name
   is being typed, the keyboard only writes the name (Photo Mode keys are ignored); names use letters, digits, spaces,
   `-` and `_`. Saved expressions (`expressions`) are browsed the same way.
-- **Load: everything** (button under the pose buttons) is what **Load** takes from the pose. Click it for **only** the
-  section shown: in Hair, just the hair of the pose; in Body, the body with IK and the items in hand, while the hair, breasts and clothes stay as you
+- **Load all** takes everything the pose holds; **Load partial** takes only the open section: in Hair, just
+  the hair of the pose; in Body, the body with IK and the items in hand, while the hair, breasts and clothes stay as you
   posed them. Saving always keeps all four sections. Hair and clothing edits fit the hairstyle / garment they were made on,
   and a bone pinned to World is pulled to where it was in that pose.
 - **Hand poses** (**Hands** tab of the Poses section, in Body): a second library,

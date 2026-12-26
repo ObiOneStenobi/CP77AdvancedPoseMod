@@ -47,12 +47,6 @@ public func APM_ScreenHeight() -> Float {
     return aspect >= 16.0 / 9.0 ? 2160.0 : 3840.0 / aspect;
 }
 
-// On screens narrower than 16:9 the game's interface (the menu root, parent of our layer) stays 3840x2160, centered on
-// the taller canvas: how far below the top of the screen it starts. 0 on 16:9 and wider screens.
-public func APM_ScreenTop() -> Float {
-    return (APM_ScreenHeight() - 2160.0) * 0.5;
-}
-
 public func APM_PosesPerPage() -> Int32 {
     return 5;
 }
@@ -361,7 +355,6 @@ public class APM_PoseEditor extends IScriptable {
     private let m_posePage: Int32;
     private let m_selectedPose: String;
     private let m_handLibrary: Bool; // Body section: the list shows the hand poses (Hands tab) instead of the poses
-    private let m_loadSectionOnly: Bool; // Load takes only the section shown from a pose (body, hair, breasts or clothes)
     private let m_libraryTabs: wref<inkCanvas>; // Body / Hands tabs of the list (Body mode)
     private let m_partTitle: wref<inkText>;
     private let m_posesTitle: wref<inkText>;
@@ -483,6 +476,8 @@ public class APM_PoseEditor extends IScriptable {
     private let m_lineLayer: wref<inkCanvas>;
     private let m_canvasWidth: Float;
     private let m_canvasHeight: Float;
+    private let m_sizeProbe: wref<inkCanvas>; // bottom right corner of m_layer: its position is the interface's size
+    private let m_screenTop: Float; // canvas units from the top of the screen to the interface (MeasureScreenTop)
     private let m_hipsPart: Int32;
     private let m_autoIk: Bool;
     private let m_eyesTogether: Bool; // one look marker for both eyes (else one per eye) // dragging a hand / foot uses IK (else it rotates; Shift swaps)
@@ -621,7 +616,6 @@ public class APM_PoseEditor extends IScriptable {
         this.m_propRight = true;
         this.m_posesOpen = APM_SessionGet("PosesOpen", 1.0) > 0.5; // open when the game starts
         this.m_faceMode = APM_SessionGet("FaceMode", 0.0) > 0.5;
-        this.m_loadSectionOnly = APM_SessionGet("LoadSectionOnly", 0.0) > 0.5;
         // Section of Pose: 0 body, else category + 1 (hair, breasts, clothes)
         this.m_poseSection = Clamp(Cast<Int32>(APM_SessionGet("PhysicsMode", 0.0) + 0.5) - 1, -1, 2);
         this.m_physicsCategory = this.m_faceMode ? -1 : this.m_poseSection;
@@ -649,14 +643,20 @@ public class APM_PoseEditor extends IScriptable {
         this.m_layer = layer;
 
         // Gizmos below the panel. The layer covers the whole screen, also above and below the interface on narrow
-        // screens (APM_ScreenTop): inside it, positions are screen positions.
+        // screens (MeasureScreenTop): inside it, positions are screen positions.
         let gizmoLayer = new inkCanvas();
         gizmoLayer.SetName(n"APM_GizmoLayer");
         gizmoLayer.SetAnchor(inkEAnchor.TopLeft);
         gizmoLayer.SetSize(APM_ScreenWidth(), APM_ScreenHeight());
-        gizmoLayer.SetMargin(0.0, -APM_ScreenTop(), 0.0, 0.0);
         gizmoLayer.Reparent(layer);
         this.m_gizmoLayer = gizmoLayer;
+        let sizeProbe = new inkCanvas();
+        sizeProbe.SetName(n"APM_SizeProbe");
+        sizeProbe.SetAnchor(inkEAnchor.BottomRight);
+        sizeProbe.SetSize(1.0, 1.0);
+        sizeProbe.SetInteractive(false);
+        sizeProbe.Reparent(layer);
+        this.m_sizeProbe = sizeProbe;
         this.BuildMarkers();
         this.BuildClassicGizmo();
         this.BuildHint();
@@ -700,28 +700,66 @@ public class APM_PoseEditor extends IScriptable {
         }
     }
 
+    // How far below the top of the screen the game's interface (our layer) starts, in canvas units. Always 0 on 16:9 and
+    // wider screens (21:9, 32:9). On narrower ones it depends on the format: at 1680x1050 the interface starts at the
+    // top, at 1728x2160 it is 2160 high in the middle of the screen. So there it is read from where the layer is drawn;
+    // when that cannot be used, the interface is taken as centered.
+    private func MeasureScreenTop() -> Float {
+        let height = APM_ScreenHeight();
+        if height < 2160.5 || !IsDefined(this.m_layer) || !IsDefined(this.m_sizeProbe) {
+            return 0.0;
+        }
+        let corner = this.m_layer.GetChildPosition(this.m_sizeProbe);
+        if corner.Y < 1000.0 {
+            return this.m_screenTop; // not laid out yet
+        }
+        let drawn = this.LayerOnScreen();
+        if drawn.Z > 0.01 && AbsF(drawn.X / drawn.Z) < 4.0 {
+            let top = drawn.Y / drawn.Z;
+            if top > -4.0 && top < height * 0.5 {
+                return MaxF(top, 0.0);
+            }
+        }
+        return MaxF((height - corner.Y) * 0.5, 0.0);
+    }
+
+    // Where the layer's top left corner is drawn (X, Y) and how much of that measure one canvas unit is (Z).
+    private func LayerOnScreen() -> Vector4 {
+        let corner: Vector2;
+        let inside: Vector2;
+        inside.Y = 1000.0;
+        let origin = WidgetUtils.LocalToGlobal(this.m_layer, corner);
+        let below = WidgetUtils.LocalToGlobal(this.m_layer, inside);
+        return APM_Vector(origin.X, origin.Y, (below.Y - origin.Y) / 1000.0, 1.0);
+    }
+
     // The gizmo layers cover the whole screen: they follow the screen size (resolution or window changes).
     private func UpdateCanvasSize(active: Bool) {
         let width = APM_ScreenWidth();
         let height = APM_ScreenHeight();
-        if AbsF(width - this.m_canvasWidth) < 0.5 && AbsF(height - this.m_canvasHeight) < 0.5 {
+        let top = this.MeasureScreenTop();
+        if AbsF(width - this.m_canvasWidth) < 0.5 && AbsF(height - this.m_canvasHeight) < 0.5 && AbsF(top - this.m_screenTop) < 0.5 {
             return;
         }
         this.m_canvasWidth = width;
         this.m_canvasHeight = height;
+        this.m_screenTop = top;
         if IsDefined(this.m_gizmoLayer) {
             this.m_gizmoLayer.SetSize(width, height);
-            this.m_gizmoLayer.SetMargin(0.0, -APM_ScreenTop(), 0.0, 0.0);
+            this.m_gizmoLayer.SetMargin(0.0, -top, 0.0, 0.0);
         }
         if IsDefined(this.m_lineLayer) {
             this.m_lineLayer.SetSize(width, height);
         }
+        let interfaceSize = this.m_layer.GetChildPosition(this.m_sizeProbe);
+        let drawn = this.LayerOnScreen();
         let size = APM_GetViewportSize();
         let camera = GameInstance.GetCameraSystem(GetGameInstance());
         let cameraAspect = IsDefined(camera) ? camera.GetAspectRatio() : 0.0;
         APM_LogInfo("Screen " + FloatToStringPrec(size.X, 0) + "x" + FloatToStringPrec(size.Y, 0) + ": gizmo canvas "
             + FloatToStringPrec(width, 0) + "x" + FloatToStringPrec(height, 0) + ", interface top "
-            + FloatToStringPrec(APM_ScreenTop(), 0) + ", camera aspect " + FloatToStringPrec(cameraAspect, 3));
+            + FloatToStringPrec(top, 0) + " (size " + FloatToStringPrec(interfaceSize.X, 0) + "x" + FloatToStringPrec(interfaceSize.Y, 0)
+            + ", drawn at " + FloatToStringPrec(drawn.X, 1) + ", " + FloatToStringPrec(drawn.Y, 1) + ", scale " + FloatToStringPrec(drawn.Z, 4) + "), camera aspect " + FloatToStringPrec(cameraAspect, 3));
     }
 
     public func Update(timeDelta: Float) {
@@ -1082,12 +1120,12 @@ public class APM_PoseEditor extends IScriptable {
         }
         this.CreateButton(posesBody, "savenew", this.L("APM-Button-SaveNew", "Save new"), 446.0, 0.0, 178.0, 30.0);
         this.CreateButton(posesBody, "overwrite", this.L("APM-Button-Overwrite", "Overwrite"), 446.0, 34.0, 178.0, 30.0);
-        this.CreateButton(posesBody, "load", this.L("APM-Button-Load", "Load"), 446.0, 68.0, 86.0, 30.0);
-        this.CreateButton(posesBody, "rename", this.L("APM-Button-Rename", "Rename"), 538.0, 68.0, 86.0, 30.0);
-        this.CreateButton(posesBody, "delete", this.L("APM-Button-Delete", "Delete"), 446.0, 102.0, 178.0, 30.0);
-        // What Load takes from a pose; its text follows the section shown (Refresh)
-        let loadScope = this.CreateSmallButton(posesBody, "loadscope", "", 446.0, 136.0, 178.0, 30.0);
-        this.TipL(loadScope, "APM-Tip-LoadScope", "What Load takes from the pose: everything it holds, or only the section shown (the rest stays as it is)");
+        // Poses: Load all / Load partial, the same in Body, Hair, Breasts and Clothes. Hand poses and expressions: one Load.
+        this.CreateButton(posesBody, "load", this.L("APM-Button-Load", "Load"), 446.0, 68.0, 178.0, 30.0);
+        let loadPartial = this.CreateButton(posesBody, "loadpartial", this.L("APM-Button-LoadPartial", "Load partial"), 446.0, 102.0, 178.0, 30.0);
+        this.TipL(loadPartial, "APM-Tip-LoadPartial", "Load only the open section from the pose (Body, Hair, Breasts or Clothes): the rest stays as it is");
+        this.CreateButton(posesBody, "rename", this.L("APM-Button-Rename", "Rename"), 446.0, 136.0, 86.0, 30.0);
+        this.CreateButton(posesBody, "delete", this.L("APM-Button-Delete", "Delete"), 538.0, 136.0, 86.0, 30.0);
         // Pages under the list, as in the face rows: < n/N >
         this.CreateButton(posesBody, "pageprev", "<", 16.0, 170.0, 86.0, 30.0);
         this.m_posesPageText = this.CreateText(posesBody, "", 270.0, 168.0, 100.0, 34.0, 22, APM_ColorAccent());
@@ -2447,21 +2485,7 @@ public class APM_PoseEditor extends IScriptable {
         return this.m_faceMode ? 2 : (this.m_handLibrary && !this.m_physicsMode ? 1 : 0);
     }
 
-    // Text of the button that picks what Load takes from a pose.
-    private func LoadScopeText() -> String {
-        if !this.m_loadSectionOnly {
-            return APM_Text("APM-Button-LoadAll", "Load: everything");
-        }
-        if this.m_physicsCategory == 0 {
-            return APM_Text("APM-Button-LoadHair", "Load: hair only");
-        }
-        if this.m_physicsCategory == 1 {
-            return APM_Text("APM-Button-LoadBreasts", "Load: breasts only");
-        }
-        return this.m_physicsCategory == 2 ? APM_Text("APM-Button-LoadClothes", "Load: clothes only") : APM_Text("APM-Button-LoadBody", "Load: body only");
-    }
-
-    // Load of one section: the pose has nothing for it. (Hair and clothing bones change with the hairstyle / garment.)
+    // Load partial: the pose has nothing for it. (Hair and clothing bones change with the hairstyle / garment.)
     private func NothingInPoseText() -> String {
         if this.m_physicsCategory == 0 {
             return APM_Text("APM-Msg-NoHairInPose", "This pose has no hair edits for this hairstyle");
@@ -2545,11 +2569,11 @@ public class APM_PoseEditor extends IScriptable {
         return text;
     }
 
-    private func LoadBuiltIn(name: String) {
+    private func LoadBuiltIn(name: String, partial: Bool) {
         if Equals(name, "::t") || Equals(name, "::a") {
-            if this.m_loadSectionOnly && this.m_physicsMode {
+            if partial && this.m_physicsMode {
                 this.SetStatus(APM_Text("APM-Msg-NeutralBodyOnly", "The T and A poses only pose the body"));
-            } else if !APM_SetNeutralPose(Equals(name, "::a"), this.m_loadSectionOnly) {
+            } else if !APM_SetNeutralPose(Equals(name, "::a"), partial) {
                 this.SetStatus(APM_Text("APM-Msg-NeutralUnavailable", "Neutral pose not available"));
             }
             return;
@@ -5025,12 +5049,12 @@ public class APM_PoseEditor extends IScriptable {
         let hasFile = hasSelection && !this.IsBuiltIn(this.m_selectedPose); // built-in entries can only be loaded
         this.SetButton("overwrite", false, hasFile);
         this.SetButton("load", false, hasSelection);
-        let loadScope = this.FindButton("loadscope");
-        if IsDefined(loadScope) {
-            loadScope.root.SetVisible(kind == 0);
-            loadScope.label.SetText(this.LoadScopeText());
-            loadScope.isSelected = this.m_loadSectionOnly;
-            loadScope.UpdateLook();
+        this.SetButton("loadpartial", false, hasSelection);
+        let loadButton = this.FindButton("load");
+        let loadPartial = this.FindButton("loadpartial");
+        if IsDefined(loadButton) && IsDefined(loadPartial) {
+            loadButton.label.SetText(kind == 0 ? APM_Text("APM-Button-LoadAll", "Load all") : APM_Text("APM-Button-Load", "Load"));
+            loadPartial.root.SetVisible(kind == 0);
         }
         this.RefreshProps();
         this.RefreshFace();
@@ -5048,7 +5072,7 @@ public class APM_PoseEditor extends IScriptable {
         }
         let deleteButton = this.FindButton("delete");
         if IsDefined(deleteButton) {
-            deleteButton.label.SetText(this.m_confirmDelete ? APM_Text("APM-Button-ConfirmDelete", "Confirm delete") : APM_Text("APM-Button-Delete", "Delete"));
+            deleteButton.label.SetText(this.m_confirmDelete ? APM_Text("APM-Button-ConfirmShort", "Confirm") : APM_Text("APM-Button-Delete", "Delete"));
             if this.m_confirmDelete {
                 deleteButton.label.SetTintColor(APM_ColorWarning());
             }
@@ -6891,9 +6915,6 @@ public class APM_PoseEditor extends IScriptable {
         } else if Equals(id, "poses:folder") {
             let folderKind = this.LibraryKind();
             APM_OpenFolder(folderKind == 2 ? 1 : (folderKind == 1 ? 2 : 0), this.LibraryDiskFolder());
-        } else if Equals(id, "loadscope") {
-            this.m_loadSectionOnly = !this.m_loadSectionOnly;
-            APM_SessionSet("LoadSectionOnly", this.m_loadSectionOnly ? 1.0 : 0.0);
         } else if Equals(prefix, "lib") {
             if NotEquals(Equals(arg, "hands"), this.m_handLibrary) {
                 this.ShowLibrary(Equals(arg, "hands"));
@@ -7008,9 +7029,10 @@ public class APM_PoseEditor extends IScriptable {
             if StrLen(this.m_selectedPose) > 0 && !this.IsBuiltIn(this.m_selectedPose) {
                 this.StartRename(this.m_selectedPose);
             }
-        } else if Equals(id, "load") {
+        } else if Equals(id, "load") || Equals(id, "loadpartial") {
+            let partial = Equals(id, "loadpartial");
             if this.IsBuiltIn(this.m_selectedPose) {
-                this.LoadBuiltIn(this.m_selectedPose);
+                this.LoadBuiltIn(this.m_selectedPose, partial);
             } else if StrLen(this.m_selectedPose) > 0 {
                 let loaded = true;
                 if this.LibraryKind() == 2 {
@@ -7021,7 +7043,7 @@ public class APM_PoseEditor extends IScriptable {
                         APM_HistoryCheckpoint();
                         loaded = APM_LoadHandPose(this.m_selectedPose, loadHand == 2);
                     }
-                } else if this.m_loadSectionOnly {
+                } else if partial {
                     let result = APM_LoadPoseSection(this.m_selectedPose, this.m_physicsCategory);
                     loaded = result != 0;
                     if result == 2 {

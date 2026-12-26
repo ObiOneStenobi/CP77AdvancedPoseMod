@@ -168,9 +168,10 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Button-SaveNew", "Save new");
         this.Text("APM-Button-Overwrite", "Overwrite");
         this.Text("APM-Button-Load", "Load");
+        this.Text("APM-Button-LoadPartial", "Load partial");
+        this.Text("APM-Tip-LoadPartial", "Load only the open section from the pose (Body, Hair, Breasts or Clothes): the rest stays as it is");
         this.Text("APM-Button-Rename", "Rename");
         this.Text("APM-Button-Delete", "Delete");
-        this.Text("APM-Tip-LoadScope", "What Load takes from the pose: everything it holds, or only the section shown (the rest stays as it is)");
         this.Text("APM-Title-InHand", "In hand");
         this.Text("APM-Label-RightHand", "Right");
         this.Text("APM-Tip-ItemRestore", "Give back the item of the Photo Mode pose");
@@ -220,11 +221,6 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Tip-FaceRowReset", "Back to the value of the Photo Mode expression");
         this.Text("APM-Label-EditedExpression", "- edited Photo Mode expression");
         this.Text("APM-Label-PhotoModeExpression", "- Photo Mode expression");
-        this.Text("APM-Button-LoadAll", "Load: everything");
-        this.Text("APM-Button-LoadHair", "Load: hair only");
-        this.Text("APM-Button-LoadBreasts", "Load: breasts only");
-        this.Text("APM-Button-LoadClothes", "Load: clothes only");
-        this.Text("APM-Button-LoadBody", "Load: body only");
         this.Text("APM-Msg-NoHairInPose", "This pose has no hair edits for this hairstyle");
         this.Text("APM-Msg-NoBreastsInPose", "This pose has no breast edits");
         this.Text("APM-Msg-NoClothesInPose", "This pose has no edits for these clothes");
@@ -275,8 +271,9 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Label-HandPoseLeft", "left hand");
         this.Text("APM-Label-HandPoseRight", "right hand");
         this.Text("APM-Title-HandPoses", "Hand poses");
+        this.Text("APM-Button-LoadAll", "Load all");
         this.Text("APM-Button-ConfirmOverwrite", "Confirm overwrite");
-        this.Text("APM-Button-ConfirmDelete", "Confirm delete");
+        this.Text("APM-Button-ConfirmShort", "Confirm");
         this.Text("APM-Hint-ClassicCenter", "drag to move freely (or the arrows)");
         this.Text("APM-Hint-ClassicSelect", "click to select (drag the rings / arrows)");
         this.Text("APM-Hint-ShiftRotate", "(Shift: rotate, Alt: free, Ctrl: twist)");

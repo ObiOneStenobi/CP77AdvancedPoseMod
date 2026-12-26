@@ -929,11 +929,11 @@ template, senza record, e PlayerPuppet / mappa / veicoli lo leggono senza contro
 ## Menu a due livelli e caricamento parziale (26/12): FATTO, da provare in gioco
 - Riga in alto Pose | Face (ognuno la sua libreria); sotto Pose: Body | Hair | Breasts | Clothes, stesse pose, libreria sempre in
   fondo (stessa cartella e selezione). Hands e oggetti in mano solo in Body. "Pose" riapre l'ultima sezione (m_poseSection).
-- Pulsante "Load: everything / ... only" (m_loadSectionOnly, di sessione): APM_LoadPoseSection(nome, sezione) -> 0 non caricata,
+- Due pulsanti fissi, "Load all" e "Load partial" (solo la sezione aperta; al posto di "Load: everything"): APM_LoadPoseSection(nome, sezione) -> 0 non caricata,
   1 caricata, 2 niente di quella sezione. PoseOverrides::LoadSection: Body = scheletro principale + IK + oggetti (capelli,
   seno e vestiti restano); 0-2 = solo quelle ossa, le altre catene ferme ricordate in S().held prima del caricamento perché
   heldGeneration le fa riprendere tutte (vale anche per Annulla). T / A pose con "body only" lasciano capelli e vestiti.
-- Da provare: ogni sezione con Load everything / only, Annulla dopo un caricamento parziale, posa di un'altra acconciatura.
+- Da provare: ogni sezione con Load all / Load partial, Annulla dopo un caricamento parziale, posa di un'altra acconciatura.
 - Prova a banco (35 controlli: sezioni, Annulla / Ripeti più volte, posa spenta, formato dei file uguale a prima) e revisione
   indipendente: ok. Un osso con pin World caricato su un corpo diverso viene tirato dov'era in quella posa (scritto nel README).
 - Copiato nel gioco (2.31) il 26/12, da provare.
@@ -941,3 +941,13 @@ template, senza record, e PlayerPuppet / mappa / veicoli lo leggono senza contro
 ## Note
 - Cartella download Vortex: C:\Users\ObiOneStenobi\AppData\Roaming\Vortex\downloads\cyberpunk2077
 - Gioco: C:\Program Files (x86)\Steam\steamapps\common\Cyberpunk 2077
+
+## Marker in 16:10 (26/12): a posto, provato in gioco a 1680x1050 e 1920x1080
+- A 1680x1050 l'interfaccia (m_layer) è 3840x2400 e parte dal bordo alto dello schermo (log); APM_ScreenTop la dava alta
+  2160 e centrata: marker 52 px troppo in alto. Ora MeasureScreenTop, solo sotto 16:9; 16:9 e ultrawide restano a 0
+  (l'ultrawide funziona, confermato dagli utenti).
+- DA CORREGGERE, formati verticali (segnalazione Nexus, 1728x2160): LocalToGlobal risponde in unità dell'interfaccia (scala 1
+  a ogni risoluzione, non pixel), quindi con ogni probabilità dà 0 anche se l'interfaccia è centrata, e i marker tornano
+  in basso. Usare solo la dimensione: (altezza canvas - altezza di m_layer) / 2, che dà 0 a 1680x1050 e 1320 a 1728x2160
+  (se lì l'interfaccia è alta 2160, come sembra dallo screenshot dell'utente). Provare in 5:4 o verticale.
+- Pulsanti Load all / Load partial, Rename e Delete affiancati: provati in gioco.
