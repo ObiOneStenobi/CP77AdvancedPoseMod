@@ -14,8 +14,9 @@
 
 namespace
 {
-// Meshes asked for once stay referenced here, so the next look finds them loaded (they are in use anyway).
-std::unordered_map<uint64_t, RED4ext::SharedPtr<RED4ext::ResourceToken<RED4ext::CMesh>>> g_tokens;
+// Meshes asked for once stay referenced here until Photo Mode ends, so the next look finds them loaded (they are in use
+// anyway). Never destroyed with the plugin: at process exit the game's resources and memory are already gone.
+auto& g_tokens = *new std::unordered_map<uint64_t, RED4ext::SharedPtr<RED4ext::ResourceToken<RED4ext::CMesh>>>();
 } // namespace
 
 namespace APM::MeshBones
@@ -90,5 +91,10 @@ bool Collect(uintptr_t aEntity, std::unordered_set<uint64_t>& aOut, bool& aCompl
         }
     }
     return true;
+}
+
+void Clear()
+{
+    g_tokens.clear();
 }
 } // namespace APM::MeshBones

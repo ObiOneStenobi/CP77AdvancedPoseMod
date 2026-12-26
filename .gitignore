@@ -1,11 +1,13 @@
 build/
 build231/
+build251/
 out/
 .vs/
 *.user
 CMakeUserPresets.json
 dist/
 dist231/
+dist251/
 Claude outputs/
 release/
 tools/wolvenkit/

@@ -65,17 +65,55 @@ bool ReadGameVersion(uint16_t (&aOut)[4])
     return true;
 }
 
+// The script natives use the SDK's function and stack frame layouts and game addresses, which differ between 2.31
+// (3.0.80), 2.5 (3.0.88.46235) and 2.51 (3.0.88.65183): registering them on another of these games crashes it.
+// Versions not released yet are accepted here; OnPostRegisterTypes also checks that the addresses exist.
+bool ScriptLayoutMatchesGame()
+{
+    uint16_t version[4]{};
+    if (!ReadGameVersion(version))
+    {
+        return true;
+    }
+    constexpr uint16_t First25[4] = {3, 0, 88, 0};
+    constexpr uint16_t First251[4] = {3, 0, 88, 65183};
+    const bool before25 = std::lexicographical_compare(std::begin(version), std::end(version), std::begin(First25),
+                                                       std::end(First25));
+    const bool before251 = std::lexicographical_compare(std::begin(version), std::end(version), std::begin(First251),
+                                                        std::end(First251));
+#if defined(APM_GAME_231)
+    const bool matches = before25;
+#elif defined(APM_GAME_251)
+    const bool matches = !before251;
+#else
+    const bool matches = !before25 && before251;
+#endif
+    if (!matches)
+    {
+        APM::Log::Error("This AdvancedPoseMod file is for another game version (game %u.%u.%u.%u): script natives "
+                        "are not registered. Install the file for game %s.",
+                        version[0], version[1], version[2], version[3],
+                        before25 ? "2.31" : (before251 ? "2.5" : "2.51"));
+    }
+    return matches;
+}
+
 // The plugin loads on every game version (so its script natives always exist and the game can start), but it only
 // hooks the game it was built for: structure offsets and functions change between versions. On another version the
 // panel shows "Unsupported game version".
 bool CheckGameVersion()
 {
-    // File versions of the supported game builds. The RED4ext.SDK for 2.5 has other script function and stack frame
-    // layouts than the one for 2.31, so each game needs its own build (APM_GAME_231: test build for 2.31).
-#ifdef APM_GAME_231
+    // File versions of the supported game builds. Script function and stack frame layouts or the game addresses they
+    // need change between 2.31, 2.5 and 2.51, so each game needs its own build (APM_GAME_231, none, APM_GAME_251).
+#if defined(APM_GAME_231)
     constexpr const char* BuiltFor = "2.31 = 3.0.80.51928";
     constexpr uint16_t Supported[][4] = {
         {3, 0, 80, 51928}, // 2.31
+    };
+#elif defined(APM_GAME_251)
+    constexpr const char* BuiltFor = "2.51 = 3.0.88.65183";
+    constexpr uint16_t Supported[][4] = {
+        {3, 0, 88, 65183}, // 2.51
     };
 #else
     constexpr const char* BuiltFor = "2.5 = 3.0.88.46235";
@@ -96,7 +134,7 @@ bool CheckGameVersion()
             return true;
         }
     }
-    if (APM::Config::Get().allowUnknownGameVersion)
+    if (APM::Config::Get().allowUnknownGameVersion && ScriptLayoutMatchesGame())
     {
         APM::Log::Warn("Game version %u.%u.%u.%u is not the one AdvancedPoseMod was built for (%s); "
                        "AllowUnknownGameVersion=1: hooks installed anyway. If the game crashes, set it back to 0.",
@@ -109,31 +147,6 @@ bool CheckGameVersion()
     return false;
 }
 
-// The script natives use the SDK's function and stack frame layouts, which differ between 2.31 (3.0.80) and 2.5
-// (3.0.88 and later): registering them with the other game's layout crashes. A hotfix of the same game is accepted.
-bool ScriptLayoutMatchesGame()
-{
-    uint16_t version[4]{};
-    if (!ReadGameVersion(version))
-    {
-        return true;
-    }
-#ifdef APM_GAME_231
-    const bool matches = version[0] == 3 && version[1] == 0 && version[2] < 88;
-    constexpr const char* OtherFile = "the main file (for game 2.5)";
-#else
-    const bool matches = version[0] > 3 || (version[0] == 3 && (version[1] > 0 || version[2] >= 88));
-    constexpr const char* OtherFile = "the file for game 2.31";
-#endif
-    if (!matches)
-    {
-        APM::Log::Error("This AdvancedPoseMod file is for another game version (game %u.%u.%u.%u): script natives "
-                        "are not registered. Install %s.",
-                        version[0], version[1], version[2], version[3], OtherFile);
-    }
-    return matches;
-}
-
 void OnPostRegisterTypes()
 {
     // RTTI is ready here, so the animation node classes can be inspected and natives registered.
@@ -144,7 +157,7 @@ void OnPostRegisterTypes()
         APM::PhotoModeMenuGuard::Install();
     }
     // The scripts declare these natives: without them redscript reports the errors and the mod's scripts are off.
-    if (ScriptLayoutMatchesGame())
+    if (ScriptLayoutMatchesGame() && APM::ScriptApi::CanRegister())
     {
         APM::ScriptApi::Register();
     }

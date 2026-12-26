@@ -60,6 +60,16 @@ void Return(void* aOut, const T& aValue)
     }
 }
 
+// Assigned, not constructed in place: a script variable set again (in a loop, every frame) still holds the previous
+// handle, which would never be released (the object stays alive after Photo Mode).
+void ReturnHandle(void* aOut, RED4ext::Handle<RED4ext::ISerializable> aHandle)
+{
+    if (aOut)
+    {
+        *static_cast<RED4ext::Handle<RED4ext::ISerializable>*>(aOut) = std::move(aHandle);
+    }
+}
+
 std::string ToString(CName aName)
 {
     const char* text = aName.ToString();
@@ -122,10 +132,7 @@ void CharacterGetEntity(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
         handle = APM::Pose::TargetRegistry::LockObject(
             static_cast<uintptr_t>(APM::PhotoModeTracker::GetCharacterPuppet(static_cast<uint32_t>(character))));
     }
-    if (aOut)
-    {
-        new (aOut) RED4ext::Handle<RED4ext::ISerializable>(handle);
-    }
+    ReturnHandle(aOut, std::move(handle));
 }
 
 void SetPlayerEntity(IScriptable*, CStackFrame* aFrame, void*, int64_t)
@@ -147,10 +154,7 @@ void CharacterGetComponent(IScriptable*, CStackFrame* aFrame, void* aOut, int64_
     {
         handle = APM::Pose::TargetRegistry::LockMainComponent(static_cast<uint32_t>(character));
     }
-    if (aOut)
-    {
-        new (aOut) RED4ext::Handle<RED4ext::ISerializable>(handle);
-    }
+    ReturnHandle(aOut, std::move(handle));
 }
 
 void CharacterHasEdits(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
@@ -1578,10 +1582,7 @@ void GizmoGetEntity(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
     RED4ext::Handle<RED4ext::ISerializable> handle;
     // Through the registry's weak reference: empty once the game has destroyed the puppet.
     handle = APM::Pose::TargetRegistry::LockObject(APM::Pose::GizmoState::GetEntity());
-    if (aOut)
-    {
-        new (aOut) RED4ext::Handle<RED4ext::ISerializable>(handle);
-    }
+    ReturnHandle(aOut, std::move(handle));
 }
 
 // Animated component of V's main skeleton: its GetLocalToWorld() maps bone model space to the world.
@@ -1591,10 +1592,7 @@ void GizmoGetComponent(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
 
     RED4ext::Handle<RED4ext::ISerializable> handle;
     handle = APM::Pose::TargetRegistry::LockObject(APM::Pose::GizmoState::GetComponent());
-    if (aOut)
-    {
-        new (aOut) RED4ext::Handle<RED4ext::ISerializable>(handle);
-    }
+    ReturnHandle(aOut, std::move(handle));
 }
 
 // Rotates a body part around a model-space axis (degrees) - used by the gizmos for view-relative rotation.
@@ -2085,11 +2083,17 @@ struct Param
     const char* name;
 };
 
-template<typename TFunc>
-void Register(const char* aName, TFunc aFunc, const char* aReturnType, std::initializer_list<Param> aParams)
+using Native_t = void (*)(IScriptable*, CStackFrame*, void*, int64_t);
+
+void Register(const char* aName, Native_t aFunc, const char* aReturnType, std::initializer_list<Param> aParams)
 {
     auto* rtti = RED4ext::CRTTISystem::Get();
+#ifdef APM_GAME_251
+    // The SDK for 2.51 declares the last argument (the return type, not used here) as a pointer: same calling convention.
+    auto* func = RED4ext::CGlobalFunction::Create(aName, aName, reinterpret_cast<RED4ext::NativeFunction<void*>>(aFunc));
+#else
     auto* func = RED4ext::CGlobalFunction::Create(aName, aName, aFunc);
+#endif
     RED4ext::CBaseFunction::Flags flags{};
     flags.isNative = true;
     flags.isStatic = true;
@@ -2108,6 +2112,29 @@ void Register(const char* aName, TFunc aFunc, const char* aReturnType, std::init
 
 namespace APM::ScriptApi
 {
+bool CanRegister()
+{
+    namespace Hashes = RED4ext::Detail::AddressHashes;
+#ifdef APM_GAME_251
+    constexpr uint32_t Needed[] = {Hashes::CBaseFunction_ctor, Hashes::CGlobalFunction_vtbl,
+                                   Hashes::CScriptNativeFunctionMap_NextFunctionIndex,
+                                   Hashes::CScriptNativeFunctionMap_NativeGlobals, Hashes::CRTTISystem_Get,
+                                   Hashes::CNamePool_AddCstr, Hashes::Memory_Vault, Hashes::Memory_Vault_AllocAligned};
+#else
+    constexpr uint32_t Needed[] = {Hashes::CGlobalFunction_ctor, Hashes::CRTTISystem_Get, Hashes::CNamePool_AddCstr,
+                                   Hashes::Memory_Vault, Hashes::Memory_Vault_AllocAligned};
+#endif
+    for (const uint32_t hash : Needed)
+    {
+        if (!SafeMemory::FindAddress(hash))
+        {
+            Log::Error("Address not found in this game version: hash %u", hash);
+            return false;
+        }
+    }
+    return true;
+}
+
 void Register()
 {
     ::Register("APM_IsPhotoModeActive", &IsPhotoModeActive, "Bool", {});

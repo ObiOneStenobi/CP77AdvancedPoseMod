@@ -11,6 +11,7 @@
 #include "Game/AnimGraphHook.hpp"
 #include "Game/PhotoModeMenuGuard.hpp"
 #include "Game/EngineLayout.hpp"
+#include "Game/MeshBones.hpp"
 #include "Game/PhysicsProbe.hpp"
 #include "Pose/EyelidFollow.hpp"
 #include "Pose/FacePoses.hpp"
@@ -838,6 +839,7 @@ void Detour_Deactivate(void* aSystem)
         APM::Pose::TargetRegistry::Clear();
         APM::Pose::JointLimits::ResetCache();
         APM::Pose::GizmoState::Clear();
+        APM::MeshBones::Clear();
         // The edits are dropped: the next session starts from the game's pose.
         APM::Pose::PoseOverrides::ClearSession();
         APM::Ui::TextEntry::End();
@@ -873,7 +875,7 @@ void Detour_ApplyPuppetTransforms(void* aSystem, void* aCharacterList, uint8_t a
 
 void* Resolve(uint32_t aHash, const char* aName)
 {
-    const auto address = RED4ext::UniversalRelocBase::Resolve(aHash);
+    const auto address = APM::SafeMemory::FindAddress(aHash);
     if (!address)
     {
         APM::Log::Error("Address not found: %s (hash %u)", aName, aHash);

@@ -23,4 +23,7 @@ inline bool IsInGameImage(uintptr_t aValue)
 {
     return aValue >= GetGameImageBase() && aValue < GetGameImageEnd();
 }
+
+// Game address of a RED4ext hash, 0 if this game version does not have it (the SDK's own lookup closes the game).
+uintptr_t FindAddress(uint32_t aHash);
 } // namespace APM::SafeMemory

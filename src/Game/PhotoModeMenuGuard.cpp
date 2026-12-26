@@ -238,8 +238,13 @@ bool Install()
         return false;
     }
 
-    static RED4ext::UniversalRelocPtr<Handler_t*> handlers(RED4ext::Detail::AddressHashes::CBaseFunction_Handlers);
-    const auto handler = reinterpret_cast<uintptr_t>(handlers.GetAddr()[func->GetRegIndex()]);
+#ifdef APM_GAME_251
+    constexpr auto HandlersHash = RED4ext::Detail::AddressHashes::CScriptNativeFunctionMap_NativeFunctions;
+#else
+    constexpr auto HandlersHash = RED4ext::Detail::AddressHashes::CBaseFunction_Handlers;
+#endif
+    const auto* table = reinterpret_cast<const uintptr_t*>(SafeMemory::FindAddress(HandlersHash));
+    const uintptr_t handler = table ? table[func->GetRegIndex()] : 0;
     const uintptr_t forward = SafeMemory::IsInGameImage(handler) ? FindForwardCall(handler) : 0;
     if (!forward)
     {

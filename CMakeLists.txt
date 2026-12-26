@@ -22,9 +22,13 @@ include(FetchContent)
 
 # RED4ext.SDK pinned to a known commit (game 2.5: script function and stack frame layouts changed).
 # APM_GAME_231 builds the same sources for game 2.31 with the SDK used by 1.3.0 (test build, separate build folder).
+# APM_GAME_251: the same for game 2.51 (script function addresses changed).
 option(APM_GAME_231 "Build for game 2.31 instead of 2.5" OFF)
+option(APM_GAME_251 "Build for game 2.51 instead of 2.5" OFF)
 if(APM_GAME_231)
   set(APM_SDK_COMMIT ad7277714ad30d6885d7050c5ba24fa0102f6920)
+elseif(APM_GAME_251)
+  set(APM_SDK_COMMIT f9b8e142ef2c151025190fa0ab8210f3d94429bc)
 else()
   set(APM_SDK_COMMIT 0f5eba42a4cf3a1161ad3de0b4ed6f1901ec169e)
 endif()
@@ -65,6 +69,7 @@ target_compile_definitions(AdvancedPoseMod PRIVATE
   APM_VERSION_MINOR=${PROJECT_VERSION_MINOR}
   APM_VERSION_PATCH=${PROJECT_VERSION_PATCH}
   $<$<BOOL:${APM_GAME_231}>:APM_GAME_231>
+  $<$<BOOL:${APM_GAME_251}>:APM_GAME_251>
 )
 
 target_compile_options(AdvancedPoseMod PRIVATE /W4 /permissive- /Zc:preprocessor /MP /utf-8)

@@ -15,11 +15,19 @@
       "inherits": "vs2022",
       "binaryDir": "${sourceDir}/build231",
       "cacheVariables": { "APM_GAME_231": "ON" }
+    },
+    {
+      "name": "vs2022-251",
+      "displayName": "Visual Studio 2022 (x64), game 2.51",
+      "inherits": "vs2022",
+      "binaryDir": "${sourceDir}/build251",
+      "cacheVariables": { "APM_GAME_251": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "release", "displayName": "Release", "configurePreset": "vs2022", "configuration": "RelWithDebInfo" },
     { "name": "release-231", "displayName": "Release (game 2.31)", "configurePreset": "vs2022-231", "configuration": "RelWithDebInfo" },
+    { "name": "release-251", "displayName": "Release (game 2.51)", "configurePreset": "vs2022-251", "configuration": "RelWithDebInfo" },
     { "name": "debug", "displayName": "Debug", "configurePreset": "vs2022", "configuration": "Debug" }
   ]
 }

@@ -1602,19 +1602,22 @@ struct HeldChains
     std::vector<RED4ext::QsTransform> held;
     std::vector<uint8_t> has;
     uint32_t generation = 0; // OverrideSnapshot::heldGeneration they were taken for
+    size_t character = 0;
 };
 std::mutex g_heldMutex;
-std::unordered_map<uintptr_t, std::unique_ptr<HeldChains>> g_held;
+// Shared: an animation thread may still be using a chain that is dropped meanwhile (character removed, session end).
+std::unordered_map<uintptr_t, std::shared_ptr<HeldChains>> g_held;
 
-HeldChains* GetHeld(uintptr_t aComponent)
+std::shared_ptr<HeldChains> GetHeld(uintptr_t aComponent, size_t aCharacter)
 {
     std::scoped_lock lock(g_heldMutex);
     auto& slot = g_held[aComponent];
-    if (!slot)
+    if (!slot || slot->character != aCharacter)
     {
-        slot = std::make_unique<HeldChains>();
+        slot = std::make_shared<HeldChains>();
+        slot->character = aCharacter;
     }
-    return slot.get();
+    return slot;
 }
 
 void DropHeld(uintptr_t aComponent)
@@ -1863,7 +1866,7 @@ void ApplyPhysicsBones(const APM::Pose::Target& aTarget, RED4ext::QsTransform* a
         return;
     }
 
-    HeldChains* chains = GetHeld(aTarget.animatedComponent);
+    const auto chains = GetHeld(aTarget.animatedComponent, CharacterOf(aTarget));
     if (chains->held.size() != aCount || chains->generation != aPose.heldGeneration)
     {
         chains->held.assign(aCount, RED4ext::QsTransform{});
@@ -2067,8 +2070,8 @@ void ResetCharacter(uint32_t aCharacter)
         g_animatedEyes[aCharacter] = {};
     }
     {
-        std::scoped_lock lock(g_heldMutex); // every component: the held chains are captured again
-        g_held.clear();
+        std::scoped_lock lock(g_heldMutex); // the character's held chains are captured again
+        std::erase_if(g_held, [&](const auto& entry) { return entry.second->character == aCharacter; });
     }
 }
 

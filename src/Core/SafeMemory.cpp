@@ -81,4 +81,14 @@ uintptr_t GetGameImageEnd()
 {
     return GetImageRange().end;
 }
+
+uintptr_t FindAddress(uint32_t aHash)
+{
+    using Resolve_t = uintptr_t (*)(uint32_t);
+    static const auto resolve = [] {
+        const HMODULE red4ext = GetModuleHandleW(L"RED4ext.dll");
+        return red4ext ? reinterpret_cast<Resolve_t>(GetProcAddress(red4ext, "RED4ext_ResolveAddress")) : nullptr;
+    }();
+    return resolve ? resolve(aHash) : 0;
+}
 } // namespace APM::SafeMemory
