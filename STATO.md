@@ -1013,8 +1013,14 @@ template, senza record, e PlayerPuppet / mappa / veicoli lo leggono senza contro
   Non risultano nei log di 2.5 e 2.51: rientro a piedi con la DLL finale, Load partial riuscito, oggetto di Scene, posa salvata
   (provati sulla 2.31, stesso codice).
 - Passo 6: zip creati e verificati in release\ (AdvancedPoseMod-1.6.0-game2.5.zip, -game2.31, -game2.51: dalla 1.6.0 tutti hanno la versione del gioco nel nome; DLL = build, script = scripts\).
-  Commit e push autorizzati (27/12). Release GitHub: le carica Claude su richiesta dell'utente, una per versione del gioco come per
-  la 1.5.0 (tag v1.6.0-CP2.51, v1.6.0-CP2.5, v1.6.0-CP2.31). Nexus: lo fa l'utente (testo in CHANGELOG-1.6.0.md).
+  Commit 7529aec e push fatti (27/12). Release GitHub pubblicate da Claude con gh (richiesta dell'utente): v1.6.0-CP2.51 (Latest),
+  v1.6.0-CP2.5, v1.6.0-CP2.31, zip riscaricati e uguali. Nexus: caricata dall'utente il 27/12
+  00:30-00:34, i tre file controllati (SHA256 uguali a release\), 1.5.0 tra gli Old files, requisiti ok. RILASCIO 1.6.0 FATTO.
+- Da sistemare su Nexus (utente): changelog 1.6.0 ripetuto 3 volte (uno per file), "(see Optional above)" -> requisiti, manca la riga
+  sulla 2.51; descrizione senza capelli/seno/vestiti, Load all / partial, Scene, Pin Hand.
+- Sulla 2.31 basta redscript 0.5.31 (provato: script + Codeware 1.20.5 compilano). Nota della release GitHub 2.31 corretta (27/12).
+- Dopo il rilascio: messaggio all'utente di Nexus sull'hotsampling.
+- gh 2.108.0 installato in C:\Program Files\GitHub CLI (non nel PATH delle sessioni già aperte), collegato dall'utente.
 - Cartelle REDmod messe da parte nel gioco: tornando alla 2.31 o alla 2.51 rinominare r6\cache\modded.231 / modded.251 in modded
   (o rifare il deploy REDmod); non avviare con quella di un'altra versione.
 - redMod.exe scrive REDmodLog.txt nella cartella da cui lo si lancia: non lanciarlo da questa cartella (il file è in git).
