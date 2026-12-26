@@ -1972,6 +1972,7 @@ void MirrorPhysicsChain(const CatalogEntry& aEntry)
             const char* targetName;
         };
         std::vector<Pair> pairs;
+        std::string unpaired; // bones of the chain with no other side (diagnostics)
         bool edited = false;
         for (size_t s = 0; s < skeleton.bones.size(); ++s)
         {
@@ -1994,6 +1995,50 @@ void MirrorPhysicsChain(const CatalogEntry& aEntry)
             if (targetName)
             {
                 pairs.push_back({s, t, sourceName, targetName});
+            }
+            else
+            {
+                unpaired += std::string(unpaired.empty() ? "" : ", ") + sourceName;
+            }
+        }
+        // Diagnostics (Log=1, at most once a second): each pair, how it was found, how far apart the two rest
+        // positions are from a mirror image, and how far the other bone's final rotation is from the mirror of this
+        // one's (measured on the last frame, so it shows whether the previous mirror took hold).
+        static uint64_t s_lastLog = 0;
+        const uint64_t now = GetTickCount64();
+        if (Log::g_verbose.load(std::memory_order_relaxed) && now - s_lastLog > 1000)
+        {
+            s_lastLog = now;
+            if (!unpaired.empty())
+            {
+                Log::Verbose("Mirror physics: no other side for %s", unpaired.c_str());
+            }
+            for (const auto& pair : pairs)
+            {
+                const Math::Vec3 rs = reference.positions[pair.s];
+                const Math::Vec3 rt = reference.positions[pair.t];
+                const float restError = Math::Length(rt - Math::Vec3{-rs.x, rs.y, rs.z}) * 100.f;
+                const bool byName = !SwapSideName(pair.sourceName).empty();
+                float finalError = -1.f;
+                Math::Quat fs{};
+                Math::Quat ft{};
+                Math::Vec3 unused{};
+                if (Pose::GizmoState::GetFinalLocal(reference.names[pair.s], fs, unused) &&
+                    Pose::GizmoState::GetFinalLocal(reference.names[pair.t], ft, unused))
+                {
+                    const Math::Quat change = Math::Mul(Math::Conjugate(reference.local[pair.s]), fs);
+                    const Math::Quat changeModel =
+                        Math::Mul(Math::Mul(reference.model[pair.s], change), Math::Conjugate(reference.model[pair.s]));
+                    const Math::Quat expected = Math::Normalize(Math::Mul(
+                        reference.local[pair.t],
+                        Math::Mul(Math::Mul(Math::Conjugate(reference.model[pair.t]), MirrorModel(changeModel)),
+                                  reference.model[pair.t])));
+                    const float dot = std::abs(expected.i * ft.i + expected.j * ft.j + expected.k * ft.k + expected.r * ft.r);
+                    finalError = 2.f * std::acos(std::clamp(dot, 0.f, 1.f)) * 57.29578f;
+                }
+                Log::Verbose("Mirror physics: %s -> %s (%s, rest %.1f cm from a mirror image, final rotation %.1f deg "
+                             "from the mirror)",
+                             pair.sourceName, pair.targetName, byName ? "name" : "position", restError, finalError);
             }
         }
         if (!edited)
