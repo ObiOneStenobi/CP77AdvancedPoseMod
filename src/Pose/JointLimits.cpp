@@ -1,5 +1,6 @@
 #include "Pose/JointLimits.hpp"
 
+#include "Math/SwingTwist.hpp"
 #include "Math/Vec3.hpp"
 #include "Pose/Characters.hpp"
 #include "Pose/TargetRegistry.hpp"
@@ -333,8 +334,13 @@ Math::Quat LimitLocal(uint32_t aCharacter, std::string_view aBone, const Math::Q
         return aLocal;
     }
     const Math::Quat toReference = Math::Conjugate(frame.referenceLocal);
-    const auto wanted = ToAngles(axes, Math::Mul(toReference, aLocal));
-    const auto animation = ToAngles(axes, Math::Mul(toReference, aAnimatedLocal));
+    // The upper arm goes past 90 degrees to the side (raised), where the Euler angles jump by half a turn and clamping
+    // them snapped the arm: swing and twist instead.
+    const bool swingTwist = Unsided(aBone) == "Arm";
+    const auto toAngles = [&](const Math::Quat& q)
+    { return swingTwist ? Math::ToSwingTwist(q, axes.bend1, axes.bend2, axes.twist) : ToAngles(axes, q); };
+    const auto wanted = toAngles(Math::Mul(toReference, aLocal));
+    const auto animation = toAngles(Math::Mul(toReference, aAnimatedLocal));
     const float animForward = animation[0] * frame.forwardSign;
     const float forwardMin = std::min(range.forwardMin, animForward);
     const float forwardMax = std::max(range.forwardMax, animForward);
@@ -348,6 +354,8 @@ Math::Quat LimitLocal(uint32_t aCharacter, std::string_view aBone, const Math::Q
     {
         return aLocal;
     }
-    return Math::Normalize(Math::Mul(frame.referenceLocal, FromAngles(axes, limited)));
+    const Math::Quat rotation = swingTwist ? Math::FromSwingTwist(limited, axes.bend1, axes.bend2, axes.twist)
+                                           : FromAngles(axes, limited);
+    return Math::Normalize(Math::Mul(frame.referenceLocal, rotation));
 }
 } // namespace APM::Pose::JointLimits

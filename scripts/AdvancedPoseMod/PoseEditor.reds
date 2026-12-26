@@ -47,6 +47,12 @@ public func APM_ScreenHeight() -> Float {
     return aspect >= 16.0 / 9.0 ? 2160.0 : 3840.0 / aspect;
 }
 
+// On screens narrower than 16:9 the game's interface (the menu root, parent of our layer) stays 3840x2160, centered on
+// the taller canvas: how far below the top of the screen it starts. 0 on 16:9 and wider screens.
+public func APM_ScreenTop() -> Float {
+    return (APM_ScreenHeight() - 2160.0) * 0.5;
+}
+
 public func APM_PosesPerPage() -> Int32 {
     return 5;
 }
@@ -176,7 +182,8 @@ public class APM_ValueRow extends IScriptable {
 }
 
 public func APM_FaceRowsPerPage() -> Int32 { return 13; }
-public func APM_PhysicsBoneSlots() -> Int32 { return 20; }   // bone buttons of a chain (two rows of ten)
+public func APM_PhysicsSkeletonSlots() -> Int32 { return 16; } // skeleton buttons of a mode (rows of four)
+public func APM_PhysicsBoneSlots() -> Int32 { return 40; }   // bone buttons of a chain (rows of ten)
 public func APM_PhysicsChainSlots() -> Int32 { return 6; }   // chain buttons per page (two rows of three)
 
 // Scene object's name for the panel: its file name without the folder and ".ent".
@@ -445,12 +452,15 @@ public class APM_PoseEditor extends IScriptable {
     private let m_pickerStars: array<ref<APM_Button>>;     // star button beside each list row (favorite on / off)
     private let m_pickerStarFills: array<wref<inkCanvas>>; // the filled star drawn over it when the entry is a favorite
     private let m_itemsBuilt: Bool;
+    private let m_itemsLanguage: CName;       // interface language of the names in the list
     private let m_recentItems: array<TweakDBID>;
     private let m_noModelItems: array<Uint64>; // items that showed nothing in the hand (this session)
     private let m_noLeftItems: array<Uint64>; // weapons that did not stay in the left hand (this session)
-    private let m_checkTimer: Float;           // time left before checking that a placed item shows up
-    private let m_checkRight: Bool;
-    private let m_checkRecord: Uint64;
+    private let m_emptySlotItems: array<Uint64>; // items that did not reach the hand once: left out the second time
+    // Placed items to check, per hand of the selected character (0 left, 1 right): does the item show up?
+    private let m_checkTimers: array<Float>;   // time left before checking (0 = nothing to check)
+    private let m_checkRecords: array<Uint64>;
+    private let m_checkTries: array<Int32>;    // checks already made that found the hand still empty
     // Tooltip: above the hovered button after a short wait, or a message above the last clicked button
     private let m_tip: ref<inkCanvas>;
     private let m_tipText: wref<inkText>;
@@ -516,6 +526,8 @@ public class APM_PoseEditor extends IScriptable {
     private let m_rightEyePart: Int32;
     private let m_dragMarker: ref<APM_Marker>;
     private let m_dragMode: Int32;
+    private let m_dragButtonSeen: Bool;   // the mouse button was down during this drag (never with a gamepad)
+    private let m_dragLostTime: Float;    // since when it is up without a release event (EndLostDrag)
     private let m_centerDrag: Bool; // Move arrows on: the selected part's marker (their center) is dragged freely
     private let m_dragSwivel: Float;      // elbow / knee direction (degrees) while dragging it
     private let m_lookTarget: Vector4;    // world point the eyes look at while dragging it
@@ -577,6 +589,7 @@ public class APM_PoseEditor extends IScriptable {
     private let m_sceneSpawned: array<Bool>;  // spawn logged
     private let m_typingMouseWasDown: Bool;  // a mouse button was down at the last update (EndTypingOnOutsideClick)
     private let m_renameFrom: String; // pose being renamed
+    private let m_renameText: String; // its name as the typing started (characters that cannot be typed are left out)
     private let m_refreshTimer: Float;
 
     public func Initialize(controller: ref<gameuiPhotoModeMenuController>) {
@@ -620,11 +633,13 @@ public class APM_PoseEditor extends IScriptable {
         layer.Reparent(root);
         this.m_layer = layer;
 
-        // Gizmos below the panel
+        // Gizmos below the panel. The layer covers the whole screen, also above and below the interface on narrow
+        // screens (APM_ScreenTop): inside it, positions are screen positions.
         let gizmoLayer = new inkCanvas();
         gizmoLayer.SetName(n"APM_GizmoLayer");
         gizmoLayer.SetAnchor(inkEAnchor.TopLeft);
         gizmoLayer.SetSize(APM_ScreenWidth(), APM_ScreenHeight());
+        gizmoLayer.SetMargin(0.0, -APM_ScreenTop(), 0.0, 0.0);
         gizmoLayer.Reparent(layer);
         this.m_gizmoLayer = gizmoLayer;
         this.BuildMarkers();
@@ -649,8 +664,10 @@ public class APM_PoseEditor extends IScriptable {
         ArrayClear(this.m_pendingShown);
     }
 
+    // The menu goes away with the game session. The player's hands are not given back here (RestorePlayerHands): leaving
+    // Photo Mode did it, and items must not be moved on a player that may be on its way out.
     public func Uninitialize() {
-        APM_SetWheelCapture(false);
+        this.ClearDrag();
         this.DeleteAllSceneProps("panel closed");
         if this.m_pickerTyping {
             APM_TextEntryEnd();
@@ -666,8 +683,6 @@ public class APM_PoseEditor extends IScriptable {
             this.m_controller.UnregisterFromGlobalInputCallback(n"OnPostOnRelease", this, n"OnGlobalRelease");
             this.m_controller.UnregisterFromGlobalInputCallback(n"OnPostOnPress", this, n"OnGlobalPress");
         }
-        this.m_dragRow = null;
-        this.m_dragMarker = null;
     }
 
     // The gizmo layers cover the whole screen: they follow the screen size (resolution or window changes).
@@ -681,6 +696,7 @@ public class APM_PoseEditor extends IScriptable {
         this.m_canvasHeight = height;
         if IsDefined(this.m_gizmoLayer) {
             this.m_gizmoLayer.SetSize(width, height);
+            this.m_gizmoLayer.SetMargin(0.0, -APM_ScreenTop(), 0.0, 0.0);
         }
         if IsDefined(this.m_lineLayer) {
             this.m_lineLayer.SetSize(width, height);
@@ -689,13 +705,14 @@ public class APM_PoseEditor extends IScriptable {
         let camera = GameInstance.GetCameraSystem(GetGameInstance());
         let cameraAspect = IsDefined(camera) ? camera.GetAspectRatio() : 0.0;
         APM_LogInfo("Screen " + FloatToStringPrec(size.X, 0) + "x" + FloatToStringPrec(size.Y, 0) + ": gizmo canvas "
-            + FloatToStringPrec(width, 0) + "x" + FloatToStringPrec(height, 0) + ", camera aspect "
-            + FloatToStringPrec(cameraAspect, 3));
+            + FloatToStringPrec(width, 0) + "x" + FloatToStringPrec(height, 0) + ", interface top "
+            + FloatToStringPrec(APM_ScreenTop(), 0) + ", camera aspect " + FloatToStringPrec(cameraAspect, 3));
     }
 
     public func Update(timeDelta: Float) {
         let active = APM_IsPhotoModeActive();
         if active && !this.m_wasActive {
+            this.DropConfirms();
             this.Retranslate();
             this.KeepLayerOnTop(true);
         } else if active {
@@ -710,6 +727,7 @@ public class APM_PoseEditor extends IScriptable {
         }
         this.UpdateCanvasSize(active);
         this.UpdatePoseList(timeDelta);
+        this.EndLostDrag(timeDelta);
         this.UpdateWaitingHover();
         this.UpdateTooltip(timeDelta);
         if active {
@@ -731,6 +749,9 @@ public class APM_PoseEditor extends IScriptable {
         this.UpdateRightClick();
         if APM_IsPhotoModeActive() && !this.m_renaming && !this.m_pickerTyping {
             let hotkey = APM_PollHotkey();
+            if this.IsDragging() {
+                hotkey = 0; // not in the middle of a drag: dropped, not kept for its end
+            }
             if hotkey == 1 {
                 APM_Undo();
                 this.Refresh();
@@ -862,14 +883,14 @@ public class APM_PoseEditor extends IScriptable {
         this.AddDot(breastsMode);
         this.AddDot(clothesMode);
 
-        // Physics modes: skeletons (two rows of four), chains of the skeleton (two rows of three, in pages), bones of
+        // Physics modes: skeletons (rows of four), chains of the skeleton (two rows of three, in pages), bones of
         // the chain, physics switch of the chain and pin of the bone. Placed by LayoutPhysics().
         let physics = this.CreateSection(n"APM_Physics");
         this.m_sectionPhysics = physics;
         this.AddSeparator(physics);
         this.m_physicsEmpty = this.CreateText(physics, "", 16.0, 10.0, 608.0, 32.0, 14, APM_ColorDimText()); // text per mode in RefreshPhysics
         let p = 0;
-        while p < 8 {
+        while p < APM_PhysicsSkeletonSlots() {
             let skeletonButton = this.CreateButton(physics, "physskel:" + IntToString(p), "", 16.0 + Cast<Float>(p % 4) * 152.0, 10.0 + Cast<Float>(p / 4) * 36.0, 146.0, 32.0);
             skeletonButton.label.SetLetterCase(textLetterCase.OriginalCase);
             this.AddDot(skeletonButton);
@@ -2009,6 +2030,7 @@ public class APM_PoseEditor extends IScriptable {
     // --- State -----------------------------------------------------------------------------------------------------
 
     private func SetOpen(open: Bool) {
+        this.DropConfirms();
         this.m_isOpen = open;
         this.m_panel.SetVisible(open);
         this.m_openButton.root.SetVisible(!open);
@@ -2059,17 +2081,24 @@ public class APM_PoseEditor extends IScriptable {
     }
 
     // The game hides the menu root's children while Photo Mode opens and shows them again; our layer must not stay
-    // hidden when the game's own menu (options_panel) is shown (a user lost the "Pose editor" button from the second
-    // session). It is never hidden by us: the UI is hidden for screenshots through the root's opacity.
+    // hidden when others are shown (a user lost the "Pose editor" button from the second session). Any of them counts,
+    // whatever its name: other mods change the menu. It is never hidden by us: the UI is hidden for screenshots through
+    // the root's opacity.
     private func KeepLayerVisible() {
         if !IsDefined(this.m_layer) || this.m_layer.IsVisible() {
             return;
         }
         let root = this.m_controller.GetRootCompoundWidget();
-        let menu = IsDefined(root) ? root.GetWidget(n"options_panel") : null;
-        if IsDefined(menu) && menu.IsVisible() {
-            this.m_layer.SetVisible(true);
-            APM_LogInfo("Pose editor layer was hidden while the Photo Mode menu is shown: shown again");
+        let count = IsDefined(root) ? root.GetNumChildren() : 0;
+        let i = 0;
+        while i < count {
+            let child = root.GetWidgetByIndex(i);
+            if IsDefined(child) && child != this.m_layer && child.IsVisible() {
+                this.m_layer.SetVisible(true);
+                APM_LogInfo("Pose editor layer was hidden while the Photo Mode menu is shown (" + NameToString(child.GetName()) + "): shown again");
+                return;
+            }
+            i += 1;
         }
     }
 
@@ -2279,7 +2308,7 @@ public class APM_PoseEditor extends IScriptable {
         let own = container.GetMargin();
         let name = container.GetName();
         if Equals(name, n"APM_ItemPicker") || Equals(name, n"APM_Help") {
-            return new Vector2(own.left / s, own.top / s);
+            return Vector2(own.left / s, own.top / s);
         }
         let panel = this.m_panel.GetMargin();
         let x = (panel.left + own.left) / s;
@@ -2297,7 +2326,7 @@ public class APM_PoseEditor extends IScriptable {
             x += section.left / s;
             y += section.top / s;
         }
-        return new Vector2(x, y);
+        return Vector2(x, y);
     }
 
     // Shows the box just above a button (below it when there is no room), inside the button's own container.
@@ -2350,6 +2379,17 @@ public class APM_PoseEditor extends IScriptable {
         if this.m_tipTimer >= 0.6 {
             this.ShowTip(this.m_tipButton, this.m_tipButton.tooltip);
         }
+    }
+
+    // Reset / Delete / Overwrite no longer wait for their second click (panel hidden, other character, tab or selection).
+    private func DropConfirms() {
+        if this.m_confirmResetAll {
+            this.m_messageTimer = 0.0; // "Click again to reset" goes too
+            this.HideTip();
+        }
+        this.m_confirmResetAll = false;
+        this.m_confirmDelete = false;
+        this.m_confirmOverwrite = false;
     }
 
     // Feedback after an action, shown above the button that started it.
@@ -2570,6 +2610,8 @@ public class APM_PoseEditor extends IScriptable {
         }
         if !ArrayContains(this.m_poseNames, this.m_selectedPose) {
             this.m_selectedPose = "";
+            this.m_confirmDelete = false;
+            this.m_confirmOverwrite = false;
         }
     }
 
@@ -2677,12 +2719,21 @@ public class APM_PoseEditor extends IScriptable {
         }
     }
 
-    // Every item with a name, one per name, sorted by name (built the first time the picker opens).
+    // Every item with a name, one per name, sorted by name (built the first time the picker opens, and again when the
+    // interface language changed: the names are the translated ones).
     private func BuildItemList() {
-        if this.m_itemsBuilt {
+        let language = APM_InterfaceLanguage();
+        if this.m_itemsBuilt && Equals(language, this.m_itemsLanguage) {
             return;
         }
         this.m_itemsBuilt = true;
+        this.m_itemsLanguage = language;
+        ArrayClear(this.m_itemIds);
+        ArrayClear(this.m_itemNames);
+        ArrayClear(this.m_itemSearch);
+        ArrayClear(this.m_itemWeapon);
+        ArrayClear(this.m_itemCategory);
+        ArrayClear(this.m_itemIsMod);
         let log = APM_LogEnabled();
         let modsAvailable = APM_ModRecordsAvailable();
         this.m_itemModCount = 0;
@@ -3132,7 +3183,8 @@ public class APM_PoseEditor extends IScriptable {
     }
 
     // A hand that keeps the Photo Mode pose's own item saves that item, so the pose loads with it on any pose.
-    private func SavePoseWithItems(name: String) {
+    // name: the pose to overwrite, or (isNew) the folder to save a new one in. Returns the saved name ("" on failure).
+    private func SavePoseWithItems(name: String, isNew: Bool) -> String {
         let right = APM_GetHandProp(true);
         let left = APM_GetHandProp(false);
         if right == 0ul && this.m_hasPoseItemRight {
@@ -3141,9 +3193,10 @@ public class APM_PoseEditor extends IScriptable {
         if left == 0ul && this.m_hasPoseItemLeft {
             APM_SetHandProp(false, TDBID.ToNumber(ItemID.GetTDBID(this.m_poseItemLeft)));
         }
-        APM_SavePose(name);
+        let saved = isNew ? APM_SaveNewPose(name) : (APM_SavePose(name) ? name : "");
         APM_SetHandProp(true, right);
         APM_SetHandProp(false, left);
+        return saved;
     }
 
     private func ItemName(record: Uint64) -> String {
@@ -3246,11 +3299,15 @@ public class APM_PoseEditor extends IScriptable {
             }
         }
         // Some items have no model that can be held: they show nothing. Take them out of the hand and the list.
-        if this.m_checkTimer > 0.0 {
-            this.m_checkTimer -= timeDelta;
-            if this.m_checkTimer <= 0.0 {
-                this.CheckPlacedItem();
+        let hand = 0;
+        while hand < ArraySize(this.m_checkTimers) {
+            if this.m_checkTimers[hand] > 0.0 {
+                this.m_checkTimers[hand] -= timeDelta;
+                if this.m_checkTimers[hand] <= 0.0 {
+                    this.CheckPlacedItem(hand == 1);
+                }
             }
+            hand += 1;
         }
     }
 
@@ -3260,7 +3317,7 @@ public class APM_PoseEditor extends IScriptable {
         this.RestorePlayerHands(); // if leaving did not go through the exit callbacks
         this.m_shownRight = 0ul;
         this.m_shownLeft = 0ul;
-        this.m_checkTimer = 0.0;
+        this.ClearItemChecks();
         this.m_hasPoseItemRight = false;
         this.m_hasPoseItemLeft = false;
         this.ResetCharacterProps();
@@ -3269,19 +3326,42 @@ public class APM_PoseEditor extends IScriptable {
     // Photo Mode left (the exit went to the game). The panel lives on with the menu, which gets no update after a
     // confirmed exit: its items state is reset now, and the next opening is seen as a new session.
     public func OnPhotoModeLeft() {
+        this.ClearDrag();
         this.ResetItemsState();
         this.m_wasActive = false;
     }
 
-    private func CheckPlacedItem() {
+    private func ClearItemChecks() {
+        ArrayClear(this.m_checkTimers);
+        ArrayClear(this.m_checkRecords);
+        ArrayClear(this.m_checkTries);
+        ArrayResize(this.m_checkTimers, 2);
+        ArrayResize(this.m_checkRecords, 2);
+        ArrayResize(this.m_checkTries, 2);
+    }
+
+    // In 3 s: is the item placed in that hand there?
+    private func StartItemCheck(right: Bool, record: Uint64, tries: Int32) {
+        if ArraySize(this.m_checkTimers) != 2 {
+            this.ClearItemChecks();
+        }
+        let hand = right ? 1 : 0;
+        this.m_checkTimers[hand] = 3.0;
+        this.m_checkRecords[hand] = record;
+        this.m_checkTries[hand] = tries;
+    }
+
+    private func CheckPlacedItem(right: Bool) {
+        let hand = right ? 1 : 0;
+        let number = this.m_checkRecords[hand];
         let puppet = this.SelectedPuppet();
-        if !IsDefined(puppet) || APM_GetHandProp(this.m_checkRight) != this.m_checkRecord {
+        if !IsDefined(puppet) || APM_GetHandProp(right) != number {
             return;
         }
-        let slot = this.m_checkRight ? t"AttachmentSlots.WeaponRight" : t"AttachmentSlots.WeaponLeft";
+        let slot = right ? t"AttachmentSlots.WeaponRight" : t"AttachmentSlots.WeaponLeft";
         let transactions = GameInstance.GetTransactionSystem(puppet.GetGame());
-        let record = TweakDBInterface.GetItemRecord(APM_RecordFromNumber(this.m_checkRecord));
-        let leftWeapon = !this.m_checkRight && IsDefined(record as WeaponItem_Record);
+        let record = TweakDBInterface.GetItemRecord(APM_RecordFromNumber(number));
+        let leftWeapon = !right && IsDefined(record as WeaponItem_Record);
         if leftWeapon {
             APM_LogInfo("Items: left hand weapon after 3 s: right slot " + this.HeldItemName(transactions.GetItemInSlot(puppet, t"AttachmentSlots.WeaponRight")) + ", left slot " + this.HeldItemName(transactions.GetItemInSlot(puppet, t"AttachmentSlots.WeaponLeft")));
         }
@@ -3293,11 +3373,24 @@ public class APM_PoseEditor extends IScriptable {
                 return; // visible, or unknown (-1): left as it is
             }
             APM_LogInfo("Items: held but without a visible mesh");
+        } else {
+            // Hand still empty: the game may still be creating the item (waited for, 15 s at most); else it is placed
+            // once more before giving up.
+            let tries = this.m_checkTries[hand];
+            let spawning = transactions.IsSlotEmptySpawningItem(puppet, slot);
+            if tries < (spawning ? 4 : 1) {
+                APM_LogInfo("Items: hand still empty after 3 s: " + (spawning ? "the item is being created, waiting" : "placed again"));
+                if !spawning {
+                    this.PlaceProp(right, number);
+                }
+                this.StartItemCheck(right, number, tries + 1);
+                return;
+            }
         }
-        APM_SetHandProp(this.m_checkRight, 0ul);
+        APM_SetHandProp(right, 0ul);
         if leftWeapon && !IsDefined(held) {
             // Not a missing model: the game does not keep this weapon in the left hand (it stays offered for the right).
-            ArrayPush(this.m_noLeftItems, this.m_checkRecord);
+            ArrayPush(this.m_noLeftItems, number);
             this.SetStatus(APM_TextWith("APM-Msg-NoLeftHand", "{0} cannot be held in the left hand", this.ItemPickerName(record)));
             APM_LogInfo("Items: weapon not kept in the left hand, removed from the left hand list");
             if this.m_pickerOpen {
@@ -3305,10 +3398,19 @@ public class APM_PoseEditor extends IScriptable {
             }
             return;
         }
-        ArrayPush(this.m_noModelItems, this.m_checkRecord);
-        APM_ItemMarkWithoutModel(this.m_checkRecord); // left out of the list in later sessions too
+        if IsDefined(held) {
+            ArrayPush(this.m_noModelItems, number);
+            APM_ItemMarkWithoutModel(number); // left out of the list in later sessions too
+            APM_LogInfo("Items: no model to hold, removed from the list");
+        } else if ArrayContains(this.m_emptySlotItems, number) {
+            ArrayPush(this.m_noModelItems, number);
+            APM_LogInfo("Items: did not reach the hand again, removed from the list for this session");
+        } else {
+            // Not proof that it has no model (slow loading): it can be chosen again.
+            ArrayPush(this.m_emptySlotItems, number);
+            APM_LogInfo("Items: did not reach the hand, still in the list");
+        }
         this.SetStatus(APM_TextWith("APM-Msg-NoModel", "{0} has no model to hold", IsDefined(record) ? this.ItemPickerName(record) : APM_Text("APM-Item-ThisItem", "This item")));
-        APM_LogInfo("Items: no model to hold, removed from the list");
         if this.m_pickerOpen {
             this.UpdatePickerResults();
         }
@@ -3367,9 +3469,7 @@ public class APM_PoseEditor extends IScriptable {
         if isWeapon && !right {
             APM_LogInfo("Items: left hand weapon placed: right slot " + this.HeldItemName(transactions.GetItemInSlot(puppet, t"AttachmentSlots.WeaponRight")) + ", left slot " + this.HeldItemName(transactions.GetItemInSlot(puppet, t"AttachmentSlots.WeaponLeft")));
         }
-        this.m_checkTimer = 3.0;
-        this.m_checkRight = right;
-        this.m_checkRecord = record;
+        this.StartItemCheck(right, record, 0);
         return true;
     }
 
@@ -3388,15 +3488,17 @@ public class APM_PoseEditor extends IScriptable {
         this.DeleteAllSceneProps("leaving Photo Mode");
         this.SaveCharacterProps(this.m_character);
         this.m_exiting = true;
-        this.m_checkTimer = 0.0;
+        this.ClearItemChecks();
         this.m_exitWait = 0.0;
         ArrayClear(this.m_exitItems);
         // V too when it is Photo Mode's own puppet (the player itself, in a vehicle, gets its hands back instead).
         let c = 0;
         while c < 4 {
-            let entity = APM_CharacterGetEntity(c);
+            // The puppet the items were given to: usually still the character of that slot, but it may have changed slot
+            // or not count as a character any more while it is still in the scene.
+            let entity: ref<Entity> = this.m_charPuppets[c];
             let puppet = entity as GameObject;
-            if (c == 0 || APM_CharacterIsPresent(c)) && IsDefined(puppet) && !this.IsPlayer(puppet) && IsDefined(this.m_charPuppets[c]) && this.m_charPuppets[c] == entity {
+            if IsDefined(puppet) && !this.IsPlayer(puppet) && (entity == APM_CharacterGetEntity(c) || puppet.IsAttached()) {
                 this.TakeOutPlacedItem(puppet, c, true);
                 this.TakeOutPlacedItem(puppet, c, false);
             }
@@ -3647,7 +3749,7 @@ public class APM_PoseEditor extends IScriptable {
                     let entity = system.GetEntity(this.m_sceneIds[slot]);
                     if !this.m_sceneSpawned[slot] {
                         this.m_sceneSpawned[slot] = true;
-                        APM_LogInfo("Scene props: " + wanted + " created in " + FloatToStringPrec(this.m_sceneAge[slot], 2) + " s (character " + IntToString(character) + ", " + (right ? "right" : "left") + " hand, " + (IsDefined(entity) ? NameToString(entity.GetClassName()) : "no entity") + ")");
+                        APM_LogInfo("Scene props: " + wanted + " created in " + FloatToStringPrec(this.m_sceneAge[slot], 2) + " s (character " + IntToString(character) + ", " + (right ? "right" : "left") + " hand, " + (IsDefined(entity) ? (IsDefined(entity as gamePuppet) ? "character" : "object") : "no entity") + ")");
                         if IsDefined(entity as gamePuppet) {
                             // A character (NPC templates outside our list: prop packs, pose files): it would stand
                             // still in the hand. Removed at once and never offered again.
@@ -3713,6 +3815,7 @@ public class APM_PoseEditor extends IScriptable {
         }
         this.m_renaming = true;
         this.m_renameFrom = name;
+        this.m_renameText = APM_TextEntryGetText();
         this.m_selectedPose = name;
         this.ShowPose(name);
     }
@@ -3721,8 +3824,8 @@ public class APM_PoseEditor extends IScriptable {
         let text = APM_TextEntryGetText();
         APM_TextEntryEnd();
         this.m_renaming = false;
-        if !confirm || Equals(text, this.EntryText(this.m_renameFrom)) {
-            return;
+        if !confirm || Equals(text, this.m_renameText) {
+            return; // nothing typed: the file keeps its name
         }
         let kind = this.LibraryKind();
         let renamed = kind == 2 ? APM_FaceRename(this.m_renameFrom, text) : (kind == 1 ? APM_RenameHandPose(this.m_renameFrom, text) : APM_RenamePose(this.m_renameFrom, text));
@@ -3778,12 +3881,13 @@ public class APM_PoseEditor extends IScriptable {
         let down = APM_IsRightMouseDown();
         let pressed = down && !this.m_rightWasDown;
         this.m_rightWasDown = down;
-        if !pressed || IsDefined(this.m_dragMarker) || !this.m_gizmosOn || !APM_IsPhotoModeActive() {
+        if !pressed || this.IsDragging() || !this.m_gizmosOn || !APM_IsPhotoModeActive() {
             return;
         }
         let i = 0;
         while i < ArraySize(this.m_markers) {
             if this.m_markers[i].isHovered && this.m_markers[i].root.IsVisible() {
+                this.DropConfirms();
                 this.ResetPart(this.m_markers[i].part);
                 return;
             }
@@ -4345,7 +4449,7 @@ public class APM_PoseEditor extends IScriptable {
             return;
         }
         let s = APM_UiScale();
-        let y = 10.0 + Cast<Float>((Min(skeletons, 8) + 3) / 4) * 36.0 + 4.0;
+        let y = 10.0 + Cast<Float>((Min(skeletons, APM_PhysicsSkeletonSlots()) + 3) / 4) * 36.0 + 4.0;
         let chainRows = Clamp((chainsLeft + 2) / 3, 1, 2);
         let p = 0;
         while p < ArraySize(this.m_physicsChainButtons) {
@@ -4779,13 +4883,15 @@ public class APM_PoseEditor extends IScriptable {
         if !camera.GetActiveCameraWorldTransform(cameraTransform) {
             return;
         }
+        let cameraForward = camera.GetActiveCameraForward();
+        let cameraUp = camera.GetActiveCameraUp();
         // In the model space of every character (V and the added ones turn towards the camera each on its own).
         let c = 0;
         while c < 4 {
             let component = APM_CharacterGetComponent(c);
             if IsDefined(component) {
                 let toWorld = component.GetLocalToWorld();
-                APM_SetCameraModel(c, APM_WorldToModelPoint(toWorld, cameraTransform.position), APM_WorldToModelDirection(toWorld, camera.GetActiveCameraForward()), APM_WorldToModelDirection(toWorld, camera.GetActiveCameraUp()));
+                APM_SetCameraModel(c, APM_WorldToModelPoint(toWorld, cameraTransform.position), APM_WorldToModelDirection(toWorld, cameraForward), APM_WorldToModelDirection(toWorld, cameraUp));
             }
             c += 1;
         }
@@ -5896,15 +6002,64 @@ public class APM_PoseEditor extends IScriptable {
         this.DragMarker(this.m_dragMarker, 0.0, 0.0);
     }
 
+    // A drag of a marker, a ring / arrow or a value row is on.
+    private func IsDragging() -> Bool {
+        return IsDefined(this.m_dragRow) || IsDefined(this.m_dragMarker) || IsDefined(this.m_dragHandle);
+    }
+
+    // Forgets the drag and gives the mouse wheel back to the game.
+    private func ClearDrag() {
+        this.m_dragRow = null;
+        this.m_dragMarker = null;
+        this.m_dragHandle = null;
+        this.m_dragMode = 0;
+        this.m_centerDrag = false;
+        APM_SetWheelCapture(false);
+    }
+
+    private func EndDrag() {
+        this.ClearDrag();
+        if !this.m_panelHovered {
+            this.SetHover(false);
+        }
+        APM_UiRequestRefresh();
+        this.Refresh();
+    }
+
+    // The button was released where the game does not see it (Alt+Tab during a drag): the drag ends all the same. Only if
+    // the button was down during this drag, and a moment later than the release event normally comes.
+    private func EndLostDrag(timeDelta: Float) {
+        let dragging = this.IsDragging();
+        if !dragging || APM_IsLeftMouseDown() {
+            this.m_dragButtonSeen = dragging;
+            this.m_dragLostTime = 0.0;
+            return;
+        }
+        if !this.m_dragButtonSeen {
+            return;
+        }
+        this.m_dragLostTime += timeDelta;
+        if this.m_dragLostTime > 0.2 {
+            this.EndDrag();
+        }
+    }
+
     private func BeginMarkerDrag(marker: ref<APM_Marker>, shift: Bool, control: Bool) {
         this.m_dragMarker = marker;
         this.m_dragMode = this.DragModeFor(marker, shift, control);
-        APM_SetWheelCapture(this.UsesWheelDepth(this.m_dragMode));
+        if this.PrepareMarkerDrag(marker) {
+            APM_SetWheelCapture(this.UsesWheelDepth(this.m_dragMode));
+        } else {
+            this.ClearDrag();
+        }
+    }
+
+    // Where the drag starts from; false when it cannot start (the part has no position on screen now).
+    private func PrepareMarkerDrag(marker: ref<APM_Marker>) -> Bool {
         let player = this.m_controller.GetPlayerControlledObject();
         let component = APM_GizmoGetComponent();
         if !IsDefined(player) || !IsDefined(component) {
-            this.m_dragMarker = null;
-            return;
+            return false;
         }
         let camera = GameInstance.GetCameraSystem(player.GetGame());
         let toWorld = component.GetLocalToWorld();
@@ -5912,29 +6067,27 @@ public class APM_PoseEditor extends IScriptable {
         if this.m_dragMode == APM_DragSwivel() {
             APM_UiSetValue(7710u, Cast<Float>(marker.swivelChain));
             this.m_dragSwivel = APM_UiGetValue(7715u);
-            return;
+            return true;
         }
         if this.m_dragMode == APM_DragEyeLook() {
             let look = this.IsSingleEye(marker.part) ? this.SingleEyePoint(toWorld, marker.part, this.m_eyeLookDistance > 0.0 ? this.m_eyeLookDistance : this.LookDistance()) : this.EyeLookPoint(toWorld);
             let lookScreen = this.ProjectToScreen(camera, look);
             if look.W < 0.5 || lookScreen.W < 0.5 {
-                this.m_dragMarker = null;
-                return;
+                return false;
             }
             this.m_lookTarget = look;
             this.m_dragCursorX = lookScreen.X;
             this.m_dragCursorY = lookScreen.Y;
             this.m_dragDepth = lookScreen.Z;
-            return;
+            return true;
         }
         if this.m_dragMode != APM_DragIkMove() {
-            return;
+            return true;
         }
         let world = APM_PartWorldPosition(toWorld, marker.part);
         let screen = this.ProjectToScreen(camera, world);
         if world.W < 0.5 || screen.W < 0.5 {
-            this.m_dragMarker = null;
-            return;
+            return false;
         }
         // Select and pin the limb (keeping a body pin), remember where the drag started.
         APM_UiSetValue(7710u, Cast<Float>(marker.chain));
@@ -5946,6 +6099,7 @@ public class APM_PoseEditor extends IScriptable {
         this.m_dragDepth = screen.Z;
         this.m_dragStartWorld = world;
         this.m_dragStartOffset = APM_Vector(APM_UiGetValue(7712u), APM_UiGetValue(7713u), APM_UiGetValue(7714u), 0.0);
+        return true;
     }
 
     // dx / dy: cursor movement on the ink canvas (y grows downwards).
@@ -6235,6 +6389,9 @@ public class APM_PoseEditor extends IScriptable {
 
     private func RunButton(button: ref<APM_Button>) {
         let id = button.id;
+        if !Equals(id, "resetall") && !Equals(id, "delete") && !Equals(id, "overwrite") {
+            this.DropConfirms();
+        }
         this.EndTyping(id);
         let prefix = StrBeforeFirst(id, ":");
         let arg = StrAfterFirst(id, ":");
@@ -6472,7 +6629,7 @@ public class APM_PoseEditor extends IScriptable {
                     this.OpenLibraryFolder(""); // saved in the library's own folder, shown there
                 }
                 let saveFolder = this.LibraryDiskFolder(); // in the open folder
-                let name = saveKind == 2 ? APM_FaceSaveNew(saveFolder) : (saveKind == 1 ? APM_SaveNewHandPose(saveFolder, saveHand == 2) : APM_SaveNewPose(saveFolder));
+                let name = saveKind == 2 ? APM_FaceSaveNew(saveFolder) : (saveKind == 1 ? APM_SaveNewHandPose(saveFolder, saveHand == 2) : this.SavePoseWithItems(saveFolder, true));
                 this.ReloadPoses();
                 if StrLen(name) > 0 {
                     this.m_selectedPose = name;
@@ -6492,11 +6649,11 @@ public class APM_PoseEditor extends IScriptable {
                     }
                 } else if this.m_handLibrary {
                     let overwriteHand = this.HandPoseTarget();
-                    if overwriteHand > 0 {
-                        APM_SaveHandPose(this.m_selectedPose, overwriteHand == 2);
+                    if overwriteHand > 0 && !APM_SaveHandPose(this.m_selectedPose, overwriteHand == 2) {
+                        this.SetStatus(APM_Text("APM-Msg-PoseSaveFailed", "Could not save the pose"));
                     }
-                } else {
-                    this.SavePoseWithItems(this.m_selectedPose);
+                } else if StrLen(this.SavePoseWithItems(this.m_selectedPose, false)) == 0 {
+                    this.SetStatus(APM_Text("APM-Msg-PoseSaveFailed", "Could not save the pose"));
                 }
             }
         } else if Equals(id, "rename") {
@@ -6626,6 +6783,7 @@ public class APM_PoseEditor extends IScriptable {
         if character == this.m_character {
             return;
         }
+        this.DropConfirms();
         this.SaveCharacterProps(this.m_character);
         APM_CharacterSelect(character);
         this.m_character = APM_CharacterGetSelected();
@@ -6638,6 +6796,9 @@ public class APM_PoseEditor extends IScriptable {
     private func FollowSelectedCharacter() {
         let selected = APM_CharacterGetSelected();
         if selected != this.m_character {
+            this.DropConfirms();
+            // What the old one was given stays known, with its last puppet: taken out when leaving if it is still there.
+            this.SaveCharacterItems(this.m_character);
             this.m_character = selected;
             this.LoadCharacterProps(selected);
             this.Refresh();
@@ -6647,11 +6808,12 @@ public class APM_PoseEditor extends IScriptable {
         this.EnsureCharacterArrays();
         let puppet = APM_CharacterGetEntity(selected);
         if IsDefined(puppet) && IsDefined(this.m_charPuppets[selected]) && this.m_charPuppets[selected] != puppet {
+            this.DropConfirms();
             this.m_shownRight = 0ul;
             this.m_shownLeft = 0ul;
             this.m_hasPoseItemRight = false;
             this.m_hasPoseItemLeft = false;
-            this.m_checkTimer = 0.0;
+            this.ClearItemChecks();
             this.m_poseItemDelay = 0.5;
         }
         this.m_charPuppets[selected] = puppet;
@@ -6671,6 +6833,11 @@ public class APM_PoseEditor extends IScriptable {
     }
 
     private func SaveCharacterProps(character: Int32) {
+        this.SaveCharacterItems(character);
+        this.m_charPuppets[character] = APM_CharacterGetEntity(character);
+    }
+
+    private func SaveCharacterItems(character: Int32) {
         this.EnsureCharacterArrays();
         this.m_charShownRight[character] = this.m_shownRight;
         this.m_charShownLeft[character] = this.m_shownLeft;
@@ -6678,7 +6845,6 @@ public class APM_PoseEditor extends IScriptable {
         this.m_charPoseItemLeft[character] = this.m_poseItemLeft;
         this.m_charHasPoseItemRight[character] = this.m_hasPoseItemRight;
         this.m_charHasPoseItemLeft[character] = this.m_hasPoseItemLeft;
-        this.m_charPuppets[character] = APM_CharacterGetEntity(character);
     }
 
     // Items on the newly selected character; nothing known if another character took that slot meanwhile.
@@ -6692,7 +6858,7 @@ public class APM_PoseEditor extends IScriptable {
         this.m_poseItemLeft = this.m_charPoseItemLeft[character];
         this.m_hasPoseItemRight = same && this.m_charHasPoseItemRight[character];
         this.m_hasPoseItemLeft = same && this.m_charHasPoseItemLeft[character];
-        this.m_checkTimer = 0.0;
+        this.ClearItemChecks();
         this.m_poseItemDelay = 0.5;
     }
 
@@ -7041,6 +7207,7 @@ public class APM_PoseEditor extends IScriptable {
         if !IsDefined(marker) || !marker.isHovered {
             return false; // hover not taken (camera moving, UI hidden): the click belongs to the camera
         }
+        this.DropConfirms(); // another part, or another hand for the hand poses
         let wasSelected = Cast<Int32>(APM_UiGetValue(7701u)) == marker.part;
         APM_UiSetValue(7701u, Cast<Float>(marker.part));
         let locked = APM_GizmoIsPartLocked(marker.part);
@@ -7107,8 +7274,12 @@ public class APM_PoseEditor extends IScriptable {
             // Shift / Ctrl pressed or released mid-drag: carry on with the other action from where things are now.
             let wanted = this.DragModeFor(this.m_dragMarker, this.m_shiftDown, this.m_controlDown);
             if wanted != this.m_dragMode {
-                this.BeginMarkerDrag(this.m_dragMarker, this.m_shiftDown, this.m_controlDown);
+                let dragged = this.m_dragMarker;
+                this.BeginMarkerDrag(dragged, this.m_shiftDown, this.m_controlDown);
                 if !IsDefined(this.m_dragMarker) {
+                    if !dragged.isHovered && !this.m_panelHovered {
+                        this.SetHover(false); // the cursor left the marker meanwhile: nothing else gives the mouse back
+                    }
                     return false;
                 }
             }
@@ -7151,18 +7322,8 @@ public class APM_PoseEditor extends IScriptable {
             return false;
         }
         this.m_clearPressedButton = true; // forgotten at the next update, whatever order the release callbacks run in
-        if IsDefined(this.m_dragRow) || IsDefined(this.m_dragMarker) || IsDefined(this.m_dragHandle) {
-            this.m_dragRow = null;
-            this.m_dragMarker = null;
-            this.m_dragHandle = null;
-            this.m_dragMode = 0;
-            this.m_centerDrag = false;
-            APM_SetWheelCapture(false);
-            if !this.m_panelHovered {
-                this.SetHover(false);
-            }
-            APM_UiRequestRefresh();
-            this.Refresh();
+        if this.IsDragging() {
+            this.EndDrag();
         }
     }
 }

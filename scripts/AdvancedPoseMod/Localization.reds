@@ -23,6 +23,12 @@ public func APM_Text(key: String, english: String) -> String {
     return english;
 }
 
+// The game's interface language ("en-us"), as Codeware's localization system knows it.
+public func APM_InterfaceLanguage() -> CName {
+    let system = LocalizationSystem.GetInstance(GetGameInstance());
+    return IsDefined(system) ? system.GetInterfaceLanguage() : n"";
+}
+
 // A text with a value: "{0}" in the text is replaced by the value.
 public func APM_TextWith(key: String, english: String, value: String) -> String {
     return StrReplace(APM_Text(key, english), "{0}", value);

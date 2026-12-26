@@ -4,7 +4,9 @@
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Libraries of named .json files (poses, expressions, hand poses). A name is the file's path relative to the
@@ -23,25 +25,64 @@ inline std::string ToUtf8(const std::filesystem::path& aPath)
     return std::string(text.begin(), text.end());
 }
 
-// Name for a new file written by the mod (always in the library's own folder): plain characters only.
+// Name for a file written by the mod (no folder): any letter, without what Windows does not allow in a file name.
 inline std::string SanitizeNew(const std::string& aName)
 {
+    constexpr size_t MaxBytes = 120;
+    constexpr std::string_view Forbidden = "\\/:*?\"<>|";
     std::string out;
     for (const char ch : aName)
     {
-        const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-                        ch == '_' || ch == '-' || ch == ' ';
-        out.push_back(ok ? ch : '_');
-        if (out.size() >= 64)
+        const auto byte = static_cast<unsigned char>(ch);
+        if (out.size() >= MaxBytes && (byte & 0xC0) != 0x80) // never in the middle of a UTF-8 character
         {
             break;
         }
+        out.push_back(byte < 32 || byte == 127 || Forbidden.find(ch) != std::string_view::npos ? '_' : ch);
     }
-    while (!out.empty() && out.back() == ' ')
+    while (!out.empty() && (out.back() == ' ' || out.back() == '.'))
     {
         out.pop_back();
     }
+    // Device names (with any extension) cannot be files.
+    std::string device = out.substr(0, out.find('.'));
+    std::transform(device.begin(), device.end(), device.begin(),
+                   [](unsigned char aChar) { return static_cast<char>(std::toupper(aChar)); });
+    const bool numbered = device.size() == 4 && (device.starts_with("COM") || device.starts_with("LPT")) &&
+                          device[3] >= '1' && device[3] <= '9';
+    if (device == "CON" || device == "PRN" || device == "AUX" || device == "NUL" || numbered)
+    {
+        out.insert(out.begin(), '_');
+    }
     return out;
+}
+
+// Writes a file as a whole: first next to it, then in its place, so a full disk or a crash never leaves the previous
+// file empty. Creates the folder. False if it could not be written (the previous file is untouched).
+inline bool Write(const std::filesystem::path& aPath, const std::string& aText)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(aPath.parent_path(), ec);
+    std::filesystem::path temporary = aPath;
+    temporary += L".tmp";
+    {
+        std::ofstream out(temporary, std::ios::trunc);
+        out << aText;
+        out.close();
+        if (!out)
+        {
+            std::filesystem::remove(temporary, ec);
+            return false;
+        }
+    }
+    std::filesystem::rename(temporary, aPath, ec);
+    if (ec)
+    {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        return false;
+    }
+    return true;
 }
 
 // Path of an existing file from its name, refusing anything that would leave the library folder.
@@ -73,10 +114,16 @@ inline std::string FolderOf(const std::string& aName)
     return slash == std::string::npos ? std::string() : aName.substr(0, slash + 1);
 }
 
-// Name of a file the mod writes: the folder part as given (an existing subfolder), its own name with plain
-// characters only. "" if the folder is not valid.
+// Name of a file the mod writes: that of an existing file as it is (it is overwritten), else the folder part as given
+// (an existing subfolder) and its own name made valid. "" if the folder is not valid.
 inline std::string SanitizeInFolder(const std::filesystem::path& aDirectory, const std::string& aName)
 {
+    std::filesystem::path existing;
+    std::error_code ec;
+    if (Resolve(aDirectory, aName, existing) && std::filesystem::is_regular_file(existing, ec))
+    {
+        return aName;
+    }
     const std::string folder = FolderOf(aName);
     const std::string base = SanitizeNew(aName.substr(folder.size()));
     std::filesystem::path unused;

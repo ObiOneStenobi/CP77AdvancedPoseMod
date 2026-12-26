@@ -39,6 +39,7 @@ struct EditState
     uint64_t propLeft = 0;
     std::string sceneRight; // scene props (.ent) held instead of an item
     std::string sceneLeft;
+    std::shared_ptr<const std::vector<APM::Pose::HeldBone>> held; // where the loaded pose holds the physics chains
 };
 constexpr size_t MaxHistory = 100;
 
@@ -53,6 +54,7 @@ struct CharacterState
     std::string faceName; // saved expression loaded last (shown by the panel)
     std::vector<EditState> undo;
     std::vector<EditState> redo;
+    EditState redoBase; // state left by the last undo / redo: the redo steps only follow from it
     std::atomic<uint64_t> propRight{0};
     std::atomic<uint64_t> propLeft{0};
     std::string sceneRight; // scene props (.ent paths) in the hands, guarded by g_mutex
@@ -111,6 +113,7 @@ void ClearLocked(CharacterState& aState)
     aState.faceName.clear();
     aState.undo.clear();
     aState.redo.clear();
+    aState.redoBase = {};
     aState.held.reset();
     ++aState.heldGeneration;
     aState.propRight = 0;
@@ -162,7 +165,7 @@ bool SameIk(const std::array<APM::Pose::IkChainSettings, APM::Pose::IkChainCount
 EditState CurrentStateLocked(const CharacterState& aState)
 {
     return {aState.bones,           aState.ik,       aState.base,      aState.faceWeights, aState.faceName,
-            aState.propRight.load(), aState.propLeft.load(), aState.sceneRight, aState.sceneLeft};
+            aState.propRight.load(), aState.propLeft.load(), aState.sceneRight, aState.sceneLeft, aState.held};
 }
 
 EditState CurrentStateLocked()
@@ -175,7 +178,7 @@ bool SameAsCurrentLocked(const EditState& aState, const CharacterState& aCurrent
     return aState.base == aCurrent.base && aState.faceWeights == aCurrent.faceWeights &&
            aState.faceName == aCurrent.faceName && aState.propRight == aCurrent.propRight &&
            aState.propLeft == aCurrent.propLeft && aState.sceneRight == aCurrent.sceneRight &&
-           aState.sceneLeft == aCurrent.sceneLeft && SameIk(aState.ik, aCurrent.ik) && SameBones(aState.bones, aCurrent.bones);
+           aState.sceneLeft == aCurrent.sceneLeft && aState.held == aCurrent.held && SameIk(aState.ik, aCurrent.ik) && SameBones(aState.bones, aCurrent.bones);
 }
 
 bool SameAsCurrentLocked(const EditState& aState)
@@ -194,11 +197,28 @@ void RestoreLocked(EditState&& aState)
     S().propLeft = aState.propLeft;
     S().sceneRight = std::move(aState.sceneRight);
     S().sceneLeft = std::move(aState.sceneLeft);
+    if (S().held != aState.held)
+    {
+        S().held = std::move(aState.held);
+        ++S().heldGeneration;
+    }
+}
+
+// The redo steps no longer follow from the current state once something else was edited. (Not when an edit merely
+// starts: a click that changes nothing must not lose them.)
+void DropOldRedoLocked(CharacterState& aState)
+{
+    if (!aState.redo.empty() && !SameAsCurrentLocked(aState.redoBase, aState))
+    {
+        aState.redo.clear();
+        aState.redoBase = {};
+    }
 }
 
 // Records the current state before a change, unless nothing changed since the last record.
 void CheckpointLocked(CharacterState& aState)
 {
+    DropOldRedoLocked(aState);
     if (!aState.undo.empty() && SameAsCurrentLocked(aState.undo.back(), aState))
     {
         return;
@@ -208,7 +228,6 @@ void CheckpointLocked(CharacterState& aState)
     {
         aState.undo.erase(aState.undo.begin());
     }
-    aState.redo.clear();
 }
 
 void CheckpointLocked()
@@ -245,26 +264,6 @@ bool IsZero(const std::array<float, 3>& aValues)
     return aValues[0] == 0.f && aValues[1] == 0.f && aValues[2] == 0.f;
 }
 
-// Keeps file names portable and prevents path traversal.
-std::string SanitizeName(const std::string& aName)
-{
-    std::string out;
-    for (const char ch : aName)
-    {
-        const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-                        ch == '_' || ch == '-' || ch == ' ';
-        out.push_back(ok ? ch : '_');
-        if (out.size() >= 64)
-        {
-            break;
-        }
-    }
-    while (!out.empty() && out.back() == ' ')
-    {
-        out.pop_back();
-    }
-    return out;
-}
 } // namespace
 
 namespace APM::Pose
@@ -414,7 +413,15 @@ void ResetBones(const std::vector<uint64_t>& aBones)
 {
     std::scoped_lock lock(g_mutex);
     CheckpointLocked();
-    std::erase_if(S().bones, [&](const auto& b) { return std::find(aBones.begin(), aBones.end(), b.boneHash) != aBones.end(); });
+    const auto reset = [&](const auto& b) { return std::find(aBones.begin(), aBones.end(), b.boneHash) != aBones.end(); };
+    std::erase_if(S().bones, reset);
+    if (S().held && std::any_of(S().held->begin(), S().held->end(), reset))
+    {
+        // Edited again, these chains start from the physics, not from where the loaded pose had them.
+        auto held = std::make_shared<std::vector<HeldBone>>(*S().held);
+        std::erase_if(*held, reset);
+        S().held = std::move(held);
+    }
     PublishLocked();
 }
 
@@ -479,6 +486,8 @@ void ResetAll(bool aKeepFace)
     if (mainBones.empty())
     {
         S().bones.clear();
+        S().held.reset(); // the physics chains go back to the physics, not to where the loaded pose had them
+        ++S().heldGeneration;
     }
     else
     {
@@ -772,16 +781,13 @@ bool Save(const std::string& aName)
     }
 
     std::filesystem::path path;
-    NamedFiles::Resolve(GetPoseDirectory(), name, path);
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    std::ofstream out(path, std::ios::trunc);
-    if (!out)
+    // (A name in a broken encoding is written with replacement characters instead of throwing.)
+    if (!NamedFiles::Resolve(GetPoseDirectory(), name, path) ||
+        !NamedFiles::Write(path, root.dump(2, ' ', false, nlohmann::json::error_handler_t::replace)))
     {
-        Log::Error("SavePose: cannot write %s", path.string().c_str());
+        Log::Error("SavePose: cannot write %s", name.c_str());
         return false;
     }
-    out << root.dump(2);
     Log::Info("Pose saved: %s (%s, %zu body bones, %zu edits, %zu IK chains)", name.c_str(), full ? "full" : "edits only",
               baseBones.size(), bones.size(), ik.size());
     return true;
@@ -814,7 +820,8 @@ bool Load(const std::string& aName)
         return false;
     }
 
-    if (root.value("format", "") != PoseFormat)
+    const auto format = root.is_object() ? root.find("format") : root.end();
+    if (format == root.end() || !format->is_string() || format->get<std::string>() != PoseFormat)
     {
         Log::Error("LoadPose: %s is not an AdvancedPoseMod pose file", name.c_str());
         return false;
@@ -1094,9 +1101,11 @@ bool Undo()
     {
         return false;
     }
+    DropOldRedoLocked(S());
     S().redo.push_back(CurrentStateLocked());
     RestoreLocked(std::move(S().undo.back()));
     S().undo.pop_back();
+    S().redoBase = CurrentStateLocked();
     PublishLocked();
     S().enabled = true;
     return true;
@@ -1105,6 +1114,7 @@ bool Undo()
 bool Redo()
 {
     std::scoped_lock lock(g_mutex);
+    DropOldRedoLocked(S());
     if (S().redo.empty())
     {
         return false;
@@ -1112,6 +1122,7 @@ bool Redo()
     S().undo.push_back(CurrentStateLocked());
     RestoreLocked(std::move(S().redo.back()));
     S().redo.pop_back();
+    S().redoBase = CurrentStateLocked();
     PublishLocked();
     S().enabled = true;
     return true;
@@ -1133,7 +1144,7 @@ bool CanUndo()
 bool CanRedo()
 {
     std::scoped_lock lock(g_mutex);
-    return !S().redo.empty();
+    return !S().redo.empty() && SameAsCurrentLocked(S().redoBase);
 }
 
 bool SetNeutralPose(bool aArmsDown)
@@ -1229,6 +1240,8 @@ bool SetNeutralPose(bool aArmsDown)
         // Keep only the face edits (eyes): everything else starts from the neutral pose.
         std::erase_if(S().bones, [](const BoneOverride& aBone) { return aBone.boneName.find("Eye") == std::string::npos; });
         S().ik = {};
+        S().held.reset();
+        ++S().heldGeneration;
         S().base = std::move(base);
         PublishLocked();
     }
@@ -1264,57 +1277,15 @@ bool Delete(const std::string& aName)
 
 std::string Rename(const std::string& aOldName, const std::string& aNewName)
 {
-    // The file stays in its folder (poses of other mods keep their subfolder); only its own name changes.
-    const std::string& from = aOldName;
-    const std::string folder = NamedFiles::FolderOf(from);
-    // The field shows the whole name: a folder typed in front is the file's own one, not part of the new name.
-    const bool typedFolder = !folder.empty() && aNewName.rfind(folder, 0) == 0;
-    std::string base = SanitizeName(typedFolder ? aNewName.substr(folder.size()) : aNewName);
-    while (!base.empty() && base.front() == ' ')
+    const std::string name = NamedFiles::Rename(GetPoseDirectory(), aOldName, aNewName);
+    if (name.empty())
     {
-        base.erase(base.begin());
+        Log::Warn("Pose '%s' could not be renamed to '%s'", aOldName.c_str(), aNewName.c_str());
     }
-    std::filesystem::path source;
-    if (base.empty() || !NamedFiles::Resolve(GetPoseDirectory(), from, source))
+    else if (name != aOldName)
     {
-        return {};
+        Log::Info("Pose '%s' renamed to '%s'", aOldName.c_str(), name.c_str());
     }
-    if (folder + base == from)
-    {
-        return from;
-    }
-    std::error_code ec;
-    if (!std::filesystem::exists(source, ec))
-    {
-        return {};
-    }
-    std::string name = folder + base;
-    std::filesystem::path target;
-    for (int number = 2; NamedFiles::Resolve(GetPoseDirectory(), name, target) && std::filesystem::exists(target, ec);
-         ++number)
-    {
-        // Same name in another case on a case-insensitive disk: renaming onto itself is fine.
-        if (std::filesystem::equivalent(source, target, ec))
-        {
-            break;
-        }
-        if (number > 999)
-        {
-            return {};
-        }
-        name = folder + base + " " + std::to_string(number);
-    }
-    if (!NamedFiles::Resolve(GetPoseDirectory(), name, target))
-    {
-        return {};
-    }
-    std::filesystem::rename(source, target, ec);
-    if (ec)
-    {
-        Log::Warn("Pose '%s' could not be renamed to '%s': %s", from.c_str(), name.c_str(), ec.message().c_str());
-        return {};
-    }
-    Log::Info("Pose '%s' renamed to '%s'", from.c_str(), name.c_str());
     return name;
 }
 

@@ -270,6 +270,15 @@ bool HasBoneCount(uint32_t aCount)
     return false;
 }
 
+bool HasBone(uint32_t aCharacter, uint64_t aBoneHash)
+{
+    const auto targets = Snapshot();
+    return std::any_of(targets->begin(), targets->end(), [&](const Target& aTarget) {
+        return aTarget.photoModeSlot == aCharacter && aTarget.hasOwnBones &&
+               std::find(aTarget.boneNames.begin(), aTarget.boneNames.end(), aBoneHash) != aTarget.boneNames.end();
+    });
+}
+
 bool GetReferencePose(ReferencePose& aOut)
 {
     return GetReferencePose(Characters::Selected(), aOut);

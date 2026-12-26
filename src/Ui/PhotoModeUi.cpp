@@ -1103,11 +1103,25 @@ bool RotatePart(int32_t aPart, const Math::Vec3& aModelAxis, float aDegrees)
             const Math::Quat edit = rotated(Math::FromAxisAngle(axis, Math::DegToRad(aDegrees * middle)));
             (IsWithinLimits(bone, edit, isFinger) ? inside : outside) = middle;
         }
-        if (inside <= 0.f)
+        if (inside > 0.01f)
         {
-            return true;
+            updated = rotated(Math::FromAxisAngle(axis, Math::DegToRad(aDegrees * inside)));
         }
-        updated = rotated(Math::FromAxisAngle(axis, Math::DegToRad(aDegrees * inside)));
+        else
+        {
+            // Already at a limit (a finger hardly goes sideways) and the axis is not exactly the free one: turn along
+            // the limit, as long as that is still mostly the wanted rotation.
+            const Math::Quat limited = LimitEdit(bone, updated, isFinger);
+            Math::Quat change = Math::Mul(Math::Conjugate(offset), limited);
+            const float sign = change.r < 0.f ? -1.f : 1.f;
+            const Math::Vec3 turn{change.i * sign, change.j * sign, change.k * sign};
+            const Math::Vec3 wanted = Math::Rotate(Math::Conjugate(boneModel), axis * (aDegrees < 0.f ? -1.f : 1.f));
+            if (Math::Length(turn) < 1e-5f || Math::Dot(turn, wanted) < 0.5f * Math::Length(turn))
+            {
+                return true;
+            }
+            updated = limited;
+        }
     }
 
     std::array<float, 3> result{};
@@ -1228,6 +1242,7 @@ bool MoveChainBone(int32_t aPart, const Math::Vec3& aModelDelta)
         Pose::PoseOverrides::SetPin(entry.bones.front(), pin,
                                     {pinTarget[0] + delta.x, pinTarget[1] + delta.y, pinTarget[2] + delta.z});
         g_bodyPart = aPart;
+        MirrorPhysicsChain(entry);
         RequestRefresh();
         return true;
     }
@@ -1424,6 +1439,7 @@ void SetPartPin(int32_t aPart, int32_t aPin)
         Pose::PoseOverrides::SetPin(bone, static_cast<uint8_t>(aPin), {target.x, target.y, target.z});
     }
     g_bodyPart = aPart;
+    MirrorPhysicsChain(catalog[aPart]); // mirror mode: the chain on the other side too
     RequestRefresh();
 }
 
@@ -1940,8 +1956,7 @@ int32_t PhysicsPartner(const Pose::GizmoState::PhysicsSkeleton& aSkeleton, const
 }
 
 // Mirror mode on a physics bone: its whole chain is copied to the chain on the other side (rotations as a mirror
-// image from the skeleton's own reference pose, offsets of the breast bones, the chain's physics switch). Pins are not
-// mirrored.
+// image from the skeleton's own reference pose, offsets of the breast bones, the chain's physics switch, pins).
 void MirrorPhysicsChain(const CatalogEntry& aEntry)
 {
     if (!g_mirror || !aEntry.skeleton || !aEntry.chainRoot || aEntry.bones.empty())
@@ -2050,8 +2065,37 @@ void MirrorPhysicsChain(const CatalogEntry& aEntry)
             }
             return;
         }
+        // With the physics on, the edits go on top of what the physics does now: only they are mirrored, each side keeps
+        // its own movement (the moving pose of this side would be copied otherwise).
+        const char* rootName = RED4ext::CName(reference.names[chain]).ToString();
+        const bool physicsOn = rootName && Pose::PoseOverrides::GetKeepPhysics(rootName);
+        Math::Quat hips{0.f, 0.f, 0.f, 1.f}; // body pins are in the hips' space
+        if (Pose::TargetRegistry::ReferencePose body; Pose::TargetRegistry::GetReferencePose(body))
+        {
+            const auto it = std::find(body.boneNames.begin(), body.boneNames.end(), RED4ext::CName("Hips").hash);
+            if (it != body.boneNames.end())
+            {
+                hips = body.modelRotations[static_cast<size_t>(std::distance(body.boneNames.begin(), it))];
+            }
+        }
         for (const auto& [s, t, sourceName, targetName] : pairs)
         {
+            std::array<float, 3> sourcePin{};
+            std::array<float, 3> targetPin{};
+            const uint8_t pin = Pose::PoseOverrides::GetPin(sourceName, sourcePin);
+            if (pin != 0)
+            {
+                Math::Vec3 point{sourcePin[0], sourcePin[1], sourcePin[2]};
+                point = pin == 2 ? Math::Rotate(hips, point) : point;
+                point.x = -point.x;
+                point = pin == 2 ? Math::Rotate(Math::Conjugate(hips), point) : point;
+                Pose::PoseOverrides::SetPin(targetName, pin, {point.x, point.y, point.z});
+            }
+            else if (Pose::PoseOverrides::GetPin(targetName, targetPin) != 0)
+            {
+                Pose::PoseOverrides::SetPin(targetName, 0, {});
+            }
+
             Math::Quat animatedSource{};
             Math::Quat animatedTarget{};
             Math::Vec3 unused{};
@@ -2063,13 +2107,22 @@ void MirrorPhysicsChain(const CatalogEntry& aEntry)
             // Same recipe as the body: the change from the reference pose, seen in model space, mirrored.
             std::array<float, 3> angles{};
             Pose::PoseOverrides::GetUiAngles(sourceName, angles);
-            const Math::Quat local = Math::Mul(animatedSource, AnglesToRotation(sourceName, angles, false));
-            const Math::Quat change = Math::Mul(Math::Conjugate(reference.local[s]), local);
+            const Math::Quat edit = AnglesToRotation(sourceName, angles, false);
+            const Math::Quat change =
+                physicsOn ? edit : Math::Mul(Math::Conjugate(reference.local[s]), Math::Mul(animatedSource, edit));
             const Math::Quat changeModel =
                 Math::Mul(Math::Mul(reference.model[s], change), Math::Conjugate(reference.model[s]));
             const Math::Quat targetChange =
                 Math::Mul(Math::Mul(Math::Conjugate(reference.model[t]), MirrorModel(changeModel)), reference.model[t]);
-            SetLocalRotation(targetName, animatedTarget, Math::Normalize(Math::Mul(reference.local[t], targetChange)), false);
+            if (physicsOn)
+            {
+                SetLocalRotation(targetName, Math::Quat{0.f, 0.f, 0.f, 1.f}, Math::Normalize(targetChange), false);
+            }
+            else
+            {
+                SetLocalRotation(targetName, animatedTarget,
+                                 Math::Normalize(Math::Mul(reference.local[t], targetChange)), false);
+            }
 
             if (aEntry.allowsTranslation)
             {
@@ -2478,15 +2531,11 @@ bool SaveHandPose(const std::string& aName, bool aRightHand)
         Log::Warn("SaveHandPose: the hand is not available");
         return false;
     }
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    std::ofstream out(path, std::ios::trunc);
-    if (!out)
+    if (!NamedFiles::Write(path, root.dump(1)))
     {
         Log::Error("SaveHandPose: cannot write %s", NamedFiles::ToUtf8(path).c_str());
         return false;
     }
-    out << root.dump(1);
     Log::Info("Hand pose saved: %s (%s hand, %zu bones)", aName.c_str(), side.c_str(), bones.size());
     return true;
 }

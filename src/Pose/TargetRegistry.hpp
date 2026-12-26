@@ -112,6 +112,8 @@ struct ReferencePose
     std::vector<Math::Quat> modelRotations;
     uintptr_t rig = 0; // anim::Rig* it was read from
 };
+// Whether a skeleton of the character, animated right now or not, has the bone.
+bool HasBone(uint32_t aCharacter, uint64_t aBoneHash);
 bool GetReferencePose(ReferencePose& aOut);
 bool GetReferencePose(uint32_t aCharacter, ReferencePose& aOut);
 

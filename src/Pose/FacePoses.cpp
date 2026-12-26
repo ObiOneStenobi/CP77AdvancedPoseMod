@@ -927,15 +927,11 @@ bool Save(const std::string& aName)
             weights[g_data.poses[i].name] = value;
         }
     }
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    std::ofstream out(path, std::ios::trunc);
-    if (!out)
+    if (!NamedFiles::Write(path, root.dump(1)))
     {
         Log::Error("SaveExpression: cannot write %s", NamedFiles::ToUtf8(path).c_str());
         return false;
     }
-    out << root.dump(1);
     Log::Info("Expression saved: %s (%zu poses)", aName.c_str(), weights.size());
     return true;
 }

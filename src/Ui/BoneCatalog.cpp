@@ -238,7 +238,8 @@ uint32_t RefreshPhysicsEntries()
     }
     const bool filter = read && (complete || g_retryAt == 0) && !used.empty();
 
-    // A skeleton that went away (other outfit or hair): its edits go too, the physics takes it back.
+    // A skeleton that went away (other outfit or hair): its edits go too, the physics takes it back. One that is only
+    // not animated for a while (hidden, off screen) is still the character's: its edits stay.
     std::unordered_set<uint64_t> bones;
     for (const auto& skeleton : skeletons)
     {
@@ -256,10 +257,16 @@ uint32_t RefreshPhysicsEntries()
         std::vector<uint64_t> gone;
         for (const uint64_t hash : g_lastBones)
         {
-            if (!bones.contains(hash))
+            if (bones.contains(hash))
             {
-                gone.push_back(hash);
+                continue;
             }
+            if (Pose::TargetRegistry::HasBone(slot, hash) || Pose::PhysicsBones::GroupOfVirtual(hash) >= 0)
+            {
+                bones.insert(hash); // checked again next time
+                continue;
+            }
+            gone.push_back(hash);
         }
         if (!gone.empty())
         {

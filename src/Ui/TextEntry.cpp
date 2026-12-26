@@ -2,12 +2,16 @@
 
 #include "Core/CrashGuard.hpp"
 #include "Core/Log.hpp"
+#include "Game/PhotoModeTracker.hpp"
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cwctype>
 #include <mutex>
 #include <set>
+#include <string_view>
 
 namespace
 {
@@ -18,10 +22,12 @@ constexpr size_t MaxPathLength = 260;
 bool g_path = false; // typing a resource path (scene props): also \ / . and longer
 
 std::mutex g_mutex;
-std::string g_text;
+std::wstring g_text;
 std::atomic<State> g_state{State::Inactive};
 HWND g_window = nullptr;
 std::atomic<int32_t> g_hotkey{0};
+std::atomic<uint64_t> g_hotkeyTick{0};
+constexpr uint64_t HotkeyLifetimeMs = 500; // pressed while the editor was not reading them: forgotten
 std::atomic<bool> g_wheelCapture{false};
 std::atomic<int32_t> g_wheel{0};
 std::atomic<uint64_t> g_lastRawWheel{0};
@@ -69,12 +75,32 @@ void TrackRawButtons(LPARAM aParam)
         g_rawButtons[1] = false;
 }
 
-// Characters a pose name (file name) may contain.
+// Characters a pose name (file name) may contain: letters of any language included. A resource path is plain text.
 bool IsAllowed(wchar_t aChar)
 {
-    return (aChar >= L'a' && aChar <= L'z') || (aChar >= L'A' && aChar <= L'Z') || (aChar >= L'0' && aChar <= L'9') ||
-           aChar == L' ' || aChar == L'-' || aChar == L'_' ||
-           (g_path && (aChar == L'\\' || aChar == L'/' || aChar == L'.'));
+    if (g_path)
+    {
+        return aChar < 128 && (iswalnum(aChar) || std::wstring_view(L" -_\\/.").find(aChar) != std::wstring_view::npos);
+    }
+    return aChar >= 32 && !(aChar >= 127 && aChar < 160) &&
+           std::wstring_view(L"\\/:*?\"<>|").find(aChar) == std::wstring_view::npos;
+}
+
+std::wstring ToWide(const std::string& aText)
+{
+    const int size = MultiByteToWideChar(CP_UTF8, 0, aText.data(), static_cast<int>(aText.size()), nullptr, 0);
+    std::wstring out(static_cast<size_t>(std::max(size, 0)), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, aText.data(), static_cast<int>(aText.size()), out.data(), size);
+    return out;
+}
+
+std::string ToUtf8(const std::wstring& aText)
+{
+    const int size =
+        WideCharToMultiByte(CP_UTF8, 0, aText.data(), static_cast<int>(aText.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<size_t>(std::max(size, 0)), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, aText.data(), static_cast<int>(aText.size()), out.data(), size, nullptr, nullptr);
+    return out;
 }
 
 size_t Limit()
@@ -97,12 +123,17 @@ void OnCharacter(wchar_t aChar)
     {
         if (!g_text.empty())
         {
+            const bool pair = IS_LOW_SURROGATE(g_text.back()); // one character stored as two
             g_text.pop_back();
+            if (pair && !g_text.empty() && IS_HIGH_SURROGATE(g_text.back()))
+            {
+                g_text.pop_back();
+            }
         }
     }
     else if (IsAllowed(aChar) && g_text.size() < Limit())
     {
-        g_text.push_back(static_cast<char>(aChar));
+        g_text.push_back(aChar);
     }
 }
 
@@ -159,6 +190,7 @@ LRESULT CALLBACK WindowProc(HWND aWindow, UINT aMessage, WPARAM aWParam, LPARAM 
     {
         g_rawButtons[0] = false; // a release outside the window would never arrive
         g_rawButtons[1] = false;
+        g_keysDown.clear();
     }
     if (aMessage == WM_INPUT && (IsTyping() || !g_keysDown.empty()) && SwallowRawKeyboard(aLParam))
     {
@@ -179,9 +211,12 @@ LRESULT CALLBACK WindowProc(HWND aWindow, UINT aMessage, WPARAM aWParam, LPARAM 
             return 0;
         }
     }
-    // Undo / redo and gizmo mode shortcuts (the keys still reach the game: Photo Mode does not use them).
-    if (aMessage == WM_KEYDOWN && !IsTyping() && (aLParam & (1 << 30)) == 0 && (GetKeyState(VK_CONTROL) & 0x8000))
+    // Undo / redo and gizmo mode shortcuts (the keys still reach the game: Photo Mode does not use them). Not AltGr,
+    // which arrives as Ctrl + Alt.
+    if (aMessage == WM_KEYDOWN && !IsTyping() && (aLParam & (1 << 30)) == 0 && (GetKeyState(VK_CONTROL) & 0x8000) &&
+        !(GetKeyState(VK_MENU) & 0x8000) && APM::PhotoModeTracker::IsActive())
     {
+        g_hotkeyTick = GetTickCount64();
         const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
         if (aWParam == 'Z')
         {
@@ -288,9 +323,9 @@ bool Begin(const std::string& aText, bool aPath)
         }
         g_path = aPath;
         g_text.clear();
-        for (const char ch : aText)
+        for (const wchar_t ch : ToWide(aText)) // a longer name is kept whole: confirming it must not cut it
         {
-            if (IsAllowed(static_cast<wchar_t>(static_cast<unsigned char>(ch))) && g_text.size() < Limit())
+            if (IsAllowed(ch))
             {
                 g_text.push_back(ch);
             }
@@ -327,7 +362,8 @@ int32_t ConsumeHotkey()
         std::scoped_lock lock(g_mutex);
         InstallLocked();
     }
-    return g_hotkey.exchange(0);
+    const int32_t hotkey = g_hotkey.exchange(0);
+    return GetTickCount64() - g_hotkeyTick < HotkeyLifetimeMs ? hotkey : 0;
 }
 
 void End()
@@ -343,7 +379,7 @@ State GetState()
 std::string GetText()
 {
     std::scoped_lock lock(g_mutex);
-    return g_text;
+    return ToUtf8(g_text);
 }
 
 bool GetViewportSize(int32_t& aWidth, int32_t& aHeight)
