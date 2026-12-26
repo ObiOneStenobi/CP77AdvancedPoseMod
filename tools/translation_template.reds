@@ -122,7 +122,7 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Button-ModeHair", "Hair");
         this.Text("APM-Tip-ModeHair", "Pose the hair bones (the ones moved by physics)");
         this.Text("APM-Button-ModeBreasts", "Breasts");
-        this.Text("APM-Tip-ModeBreasts", "Pose the breasts: each one as a whole, or bone by bone");
+        this.Text("APM-Tip-ModeBreasts", "Pose the breast bones (the ones moved by physics)");
         this.Text("APM-Button-ModeClothes", "Clothes");
         this.Text("APM-Tip-ModeClothes", "Pose the clothing bones (the ones moved by physics: coat tails, skirts, straps)");
         this.Text("APM-Tip-PhysicsSwitch", "Physics Off: an edited chain stays still where it was. Physics On: the physics keeps moving it and your edits are added");

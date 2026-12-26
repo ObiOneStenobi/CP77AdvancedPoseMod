@@ -11,11 +11,11 @@ tecnici in docs/RESEARCH.md (sezioni "Game 2.5" e "Vehicles").
 - Dalla 1.6.0 tre file con gli stessi script; ogni DLL accetta solo la sua versione del gioco:
   - 2.31 (3.0.80.51928): SDK ad72777, `APM_GAME_231`, RED4ext 1.30, Codeware 1.20
   - 2.5 (3.0.88.46235): SDK 0f5eba4, RED4ext 1.31, Codeware 1.21
-  - 2.51 (3.0.88.65183): SDK f9b8e142, `APM_GAME_251`, RED4ext 1.32.3, Codeware 1.22.5+, redscript 1.0.6
+  - 2.51 (3.0.88.65183): SDK f9b8e142, `APM_GAME_251`, RED4ext 1.32.3, Codeware 1.22.5+, redscript 0.5.32 (Nexus) o 1.0.6 (solo GitHub)
 - Script: redscript 0.5.32. Prove in gioco sulla 2.5 con il profilo Vortex "2.5 APM" (solo mod di base).
 
 ## Release
-- Zip da dist\ -> release\AdvancedPoseMod-<versione>.zip e da dist231\ -> release\AdvancedPoseMod-<versione>-game2.31.zip
+- Zip da dist\ -> release\AdvancedPoseMod-<versione>-game2.5.zip e da dist231\ -> release\AdvancedPoseMod-<versione>-game2.31.zip
   e da dist251\ -> release\AdvancedPoseMod-<versione>-game2.51.zip
   (voci con "/", struttura r6/... e red4ext/...). Prima controllare che script e DLL in dist, dist231 e dist251 coincidano con
   scripts\ e con le build. Changelog per Nexus in release\CHANGELOG-<versione>.md (release\ è gitignored).

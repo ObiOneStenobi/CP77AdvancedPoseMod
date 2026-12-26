@@ -355,3 +355,18 @@ Compared offline with 2.31 (executables, `cyberpunk2077_addresses.json`, `final.
   characters. 1.4.0 compares the face rig bones before / after the solver and at the end of the graph while a pose
   track is at least 0.2; 30 frames without the solver's result reaching the end -> bone fallback for that face.
 
+## Game 2.51 (3.0.88.65183)
+
+- `cyberpunk2077_addresses.json` no longer has `PhotoModeSystem::Deactivate` 3043759683 (inlined in the Photo Mode state
+  machine). Used instead: 2297827470 (`DespawnCameras`, `+0x3368DE0`; PhotoModeEx uses it too), called from one place only,
+  on leaving, right before the character lists are emptied. The other three hashes are unchanged.
+- `OnAttributeUpdated` (`+0x307D060`) has the forward inlined: it runs the `std::function` at `this + 0x140` (object at
+  `+0x178`, vtable slot 2). That callback (hash 1273701018, `+0x3364930`) takes its parameters by address and jumps to
+  `PhotoModeSystem::SetAttributeValue` (815536999, `+0x33A93A0`). The mod hooks the callback: `SetAttributeValue` is also
+  called by the game itself (NPC page values on spawn), which the menu hook never saw before.
+- Breasts: V's mesh (`t0_000_pwa_base__full.mesh`) has the same 10 `*_chest_front_*` bones as the characters' bodies, but the
+  `breasts` component (`woman_base_breasts.rig` / `.animgraph`) that moves them is only in `player_wa_tpp.ent` (and its
+  cutscene / reflexion versions), not in `photo_mode\player_wa_photomode.ent`. The characters' Photo Mode `.app` files have
+  it (Judy, Panam, Alt, ...). Mods such as Breast Jiggle Physics "TPP - FPP and Photomode" (Nexus 3339) add it to V's body
+  `.app` (`t0_000_base__full.app`): that is where V's came from in the 2.31 tests.
+- redscript 0.5.32 reads the 2.51 bundle; Codeware 1.23.0 and the mod compile and run with it.

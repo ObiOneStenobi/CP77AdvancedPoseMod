@@ -4,6 +4,7 @@
 #include "Core/Log.hpp"
 #include "Core/Runtime.hpp"
 #include "Core/SafeMemory.hpp"
+#include "Game/AddressHashes.hpp"
 #include "Game/PhotoModeTracker.hpp"
 #include "Pose/EyelidFollow.hpp"
 #include "Pose/FacePoses.hpp"
@@ -21,7 +22,9 @@
 // plugin, so they must not reach the game's Photo Mode system. gameuiPhotoModeMenuController::OnAttributeUpdated
 // (native) parses its arguments and forwards them with `call Forward(this + 0x130, attribute, value, apply)`
 // (+0x140 since 2.5);
-// we hook that internal call and drop our keys.
+// we hook that internal call and drop our keys. In 2.51 the call is inlined in the handler: we hook the callback it runs
+// (parameters by address), which only the menu uses; it jumps to PhotoModeSystem::SetAttributeValue, which the game also
+// calls on its own (not hooked for that).
 namespace
 {
 using Forward_t = void (*)(void* aCallback, uint32_t aAttribute, float aValue, bool aApply);
@@ -85,8 +88,40 @@ void Detour_Forward(void* aCallback, uint32_t aAttribute, float aValue, bool aAp
     g_origForward(aCallback, aAttribute, aValue, aApply);
 }
 
-using Handler_t = void (*)(void*, void*, void*, void*);
+#ifdef APM_GAME_251
+using Callback_t = void (*)(void* aCallback, const uint32_t* aAttribute, const float* aValue, const bool* aApply);
+Callback_t g_origCallback = nullptr;
 
+void Detour_Callback(void* aCallback, const uint32_t* aAttribute, const float* aValue, const bool* aApply)
+{
+    Detour_Forward(aCallback, *aAttribute, *aValue, *aApply);
+}
+
+void CallCallback(void* aCallback, uint32_t aAttribute, float aValue, bool aApply)
+{
+    g_origCallback(aCallback, &aAttribute, &aValue, &aApply);
+}
+
+// The callback, when its code is the expected one: reads the parameters and jumps to SetAttributeValue.
+uintptr_t FindCallback()
+{
+    constexpr std::array<uint8_t, 16> expected = {0x45, 0x0F, 0xB6, 0x09,        // movzx r9d, byte ptr [r9]
+                                                  0xF3, 0x41, 0x0F, 0x10, 0x10,  // movss xmm2, dword ptr [r8]
+                                                  0x8B, 0x12,                    // mov edx, dword ptr [rdx]
+                                                  0x48, 0x8B, 0x49, 0x08, 0xE9}; // mov rcx, [rcx+8]; jmp
+    const uintptr_t callback = APM::SafeMemory::FindAddress(APM::AddressHashes::PhotoModeMenu_UpdateAttribute);
+    const uintptr_t target = APM::SafeMemory::FindAddress(APM::AddressHashes::PhotoModeSystem_SetAttributeValue);
+    std::array<uint8_t, expected.size() + sizeof(int32_t)> code{};
+    if (!callback || !target || !APM::SafeMemory::ReadBytes(callback, code.data(), code.size()) ||
+        std::memcmp(code.data(), expected.data(), expected.size()) != 0)
+    {
+        return 0;
+    }
+    int32_t rel = 0;
+    std::memcpy(&rel, &code[expected.size()], sizeof(rel));
+    return callback + code.size() + static_cast<intptr_t>(rel) == target ? callback : 0;
+}
+#else
 uintptr_t FindForwardCall(uintptr_t aHandler)
 {
     // lea rcx, [rdi+disp32] with a small displacement (0x130 in 2.31, 0x140 in 2.5)
@@ -118,6 +153,8 @@ uintptr_t FindForwardCall(uintptr_t aHandler)
     }
     return 0;
 }
+#endif
+
 // Photo Mode's Look at camera of a character, as the game sees it (the plugin's state is not touched). An added
 // character's values go through the NPC page's character selector, put back after. Nothing is sent once leaving Photo
 // Mode is confirmed, nor for an added character that is gone (the game may be tearing the characters down: selecting
@@ -227,6 +264,28 @@ void OnExitRequested()
     }
 }
 
+#ifdef APM_GAME_251
+bool Install()
+{
+    const uintptr_t callback = FindCallback();
+    if (!callback)
+    {
+        Log::Warn("MenuGuard: menu callback not found; custom menu values will also reach the game");
+        return false;
+    }
+    g_addrForward = reinterpret_cast<void*>(callback);
+    if (!AttachHook(g_addrForward, &Detour_Callback, &g_origCallback))
+    {
+        Log::Warn("MenuGuard: failed to hook the menu callback");
+        g_addrForward = nullptr;
+        return false;
+    }
+    g_origForward = &CallCallback;
+    Log::Info("MenuGuard: menu callback=+0x%llX hooked",
+              static_cast<unsigned long long>(callback - SafeMemory::GetGameImageBase()));
+    return true;
+}
+#else
 bool Install()
 {
     auto* rtti = RED4ext::CRTTISystem::Get();
@@ -238,12 +297,8 @@ bool Install()
         return false;
     }
 
-#ifdef APM_GAME_251
-    constexpr auto HandlersHash = RED4ext::Detail::AddressHashes::CScriptNativeFunctionMap_NativeFunctions;
-#else
-    constexpr auto HandlersHash = RED4ext::Detail::AddressHashes::CBaseFunction_Handlers;
-#endif
-    const auto* table = reinterpret_cast<const uintptr_t*>(SafeMemory::FindAddress(HandlersHash));
+    const auto* table = reinterpret_cast<const uintptr_t*>(
+        SafeMemory::FindAddress(RED4ext::Detail::AddressHashes::CBaseFunction_Handlers));
     const uintptr_t handler = table ? table[func->GetRegIndex()] : 0;
     const uintptr_t forward = SafeMemory::IsInGameImage(handler) ? FindForwardCall(handler) : 0;
     if (!forward)
@@ -265,6 +320,7 @@ bool Install()
               static_cast<unsigned long long>(handler - base), static_cast<unsigned long long>(forward - base));
     return true;
 }
+#endif
 
 void Uninstall()
 {

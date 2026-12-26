@@ -914,7 +914,7 @@ public class APM_PoseEditor extends IScriptable {
         let hairMode = this.CreateButton(modeRow, "mode:hair", this.L("APM-Button-ModeHair", "Hair"), 168.0, 40.0, 146.0, 32.0);
         this.TipL(hairMode, "APM-Tip-ModeHair", "Pose the hair bones (the ones moved by physics)");
         let breastsMode = this.CreateButton(modeRow, "mode:breasts", this.L("APM-Button-ModeBreasts", "Breasts"), 320.0, 40.0, 146.0, 32.0);
-        this.TipL(breastsMode, "APM-Tip-ModeBreasts", "Pose the breasts: each one as a whole, or bone by bone");
+        this.TipL(breastsMode, "APM-Tip-ModeBreasts", "Pose the breast bones (the ones moved by physics)");
         let clothesMode = this.CreateButton(modeRow, "mode:clothes", this.L("APM-Button-ModeClothes", "Clothes"), 472.0, 40.0, 152.0, 32.0);
         this.TipL(clothesMode, "APM-Tip-ModeClothes", "Pose the clothing bones (the ones moved by physics: coat tails, skirts, straps)");
         // A mark on each mode with edits

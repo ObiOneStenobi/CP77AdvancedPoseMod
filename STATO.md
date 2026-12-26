@@ -1,6 +1,6 @@
 # STATO – AdvancedPoseMod 1.6.0 in sviluppo (1.5.0 su Nexus)
 
-Aggiornato: 2026-12-26 (riprendere da "Correzioni del controllo totale (26/12)" in fondo, poi "DA FARE (20/11)")
+Aggiornato: 2026-12-26 (riprendere da "Rilascio 1.6.0 (26/12)" in fondo)
 
 ## Obiettivo 1.4.0
 1. Supporto gioco 2.5 (3.0.88.46235) oltre alla 2.31 (3.0.80.51928).
@@ -953,3 +953,68 @@ template, senza record, e PlayerPuppet / mappa / veicoli lo leggono senza contro
   l'immagine; Otis per Cyberpunk vale dalla 2.51. Da chiedere conferma all'utente, anche per il trascinamento.
 - WidgetUtils.LocalToGlobal non va usato per questo: risponde in unità dell'interfaccia.
 - Pulsanti Load all / Load partial, Rename e Delete affiancati: provati in gioco.
+
+## Rilascio 1.6.0 (26/12): piano approvato, in corso
+1. FATTO: script verificati con redscript 1.0.6 + Codeware 1.23.0 (bundle della 2.31: gli errori restano solo dentro Codeware,
+   che usa tipi della 2.51; textOverflowPolicy definito a parte). Da ripetere con il final.redscripts della 2.51.
+2. FATTO: versione 1.6.0 in CMakeLists, release\CHANGELOG-1.6.0.md, README con le novità (ossa fisiche, Scene, Mods,
+   Favorites, pin Hand), tre build e dist aggiornati. NON ancora in commit.
+3. FATTO (26/12, 23:35): gioco alla 2.51 (build 27201887), dist251 copiato e verificato. Vortex ha messo RED4ext 1.32.3, Codeware 1.23.0 e redscript
+   0.5.32 (su Nexus redscript è fermo alla 0.5.32 del 22/10; la 1.0.6 è solo su GitHub). Pose e impostazioni dell'utente in
+   release\backup_utente_26-12; r6\cache\modded spostata in modded.231. Script verificati con il final.redscripts vero della
+   2.51 (3.0.88): 0.5.32 = 0 errori; 1.0.6 = 0 errori nostri, 1 dentro Codeware (GetInnerNode, Codeware.Global.reds:42175,
+   secondo l'autore di Codeware difetto di redscript corretto: da vedere in gioco).
+   La 0.5.32 va in gioco: requisito della 2.51 cambiato in README e changelog.
+4. Prove sulla 2.51: avvio e pulsante; posa e cambio posa con Pose ON; NPC e uscita 2-3 volte; capelli / seno con Load all e
+   Load partial; oggetto in ogni mano (uno da Scene), salva e ricarica; palpebre e Look at camera.
+5. Le stesse sulla 2.5 (dist, profilo Vortex "2.5 APM", ramo Steam forse 2_5_old: da controllare).
+6. Tre zip da dist, dist231, dist251, commit; Nexus e GitHub li carica l'utente. Sonde lasciate nella mod, spente.
+
+### Prima prova sulla 2.51 (26/12, 23:36) e correzioni (build e script ok, dist x3 aggiornati, copiato nella 2.51 il 26/12 alle 23:55; DA RIPROVARE)
+- "Unsupported game version" in alto + Look at camera fermo (V e NPC): due agganci mancanti nella 2.51, Deactivate (identificativo
+  sparito) e chiamata del menu (inclusa nel gestore). Corretti: AddressHashes.hpp, PhotoModeMenuGuard.cpp (solo APM_GAME_251),
+  dettagli in docs/RESEARCH.md "Game 2.51". Senza Deactivate restava anche il giocatore della sessione prima: V creduta in un
+  veicolo per 0,5 s alle aperture successive.
+- Seno assente su V: non è un errore nostro. Il modello di V ha le 10 ossa, ma il gioco non dà al pupazzo di Photo Mode lo
+  scheletro "breasts" che le muove (c'è in player_wa_tpp.ent, non in player_wa_photomode.ent; Judy ce l'ha). Sulla 2.31 lo
+  aggiungeva la mod "Breast Jiggle Physics - TPP - FPP and Photomode" (Nexus 3339). Scritto in README e changelog.
+  Deciso (26/12): quella mod è indicata tra i facoltativi (README, changelog; su Nexus la aggiunge l'utente ai requisiti), non
+  si aggiunge lo scheletro in AdvancedPoseMod. Provata su 2.31, 2.5 e 2.51 (27/12).
+- Provati ok dall'utente: seno, capelli e vestiti degli NPC. Da provare: Look at camera (V e NPC), titolo senza avviso, uscita e
+  rientro, espressioni e palpebre, capelli e vestiti di V se ne ha.
+
+### Seconda prova sulla 2.51 (26/12 23:57 - 00:02): ok
+- Log senza avvisi né errori, nessun crash; "hooks installed", "menu callback hooked", "deactivated" all'uscita. Look at camera di V
+  (spento, testa, torso) ed espressioni di V e dell'NPC arrivano alla mod; l'utente conferma che funziona.
+- Una sola sessione di Photo Mode: uscita e rientro ripetuti con NPC non rifatti con questa DLL. L'utente prova ora la mod 3339
+  (fisica del seno) sulla 2.51.
+- 27/12 00:06: mod 3339 messa da Vortex nella 2.51 e attivata con `redMod.exe deploy -root=<gioco>` (Vortex copia i file ma non fa
+  l'attivazione REDmod: r6\cache\modded era vuota).
+  L'utente conferma: su V funziona (scheletro breasts, 10 ossa usate dal corpo).
+
+### Terza prova sulla 2.51 (27/12 00:07 - 00:09): ok
+- Nessun avviso, errore o crash. Uscita con 3 NPC pulita. Seconda apertura su un veicolo (confermato dall'utente): V riconosciuta
+  bene come giocatore sul sedile, senza pupazzo.
+- Non risultano nei log della 2.51 con la DLL corretta: uscita e rientro a piedi (due aperture di fila), pose salvate e ricaricate,
+  Load all / Load partial, oggetto da Scene. Provato: oggetto in mano destra (A-22B Chao).
+- PASSO 5 (2.5): prima di avviare la 2.5 spostare r6\cache\modded (contiene script e tweakdb della 2.51, il gioco parte con
+  -modded) in modded.251, con ok dell'utente; poi dist\ nel gioco e log.
+
+### Passo 5, prove sulla 2.5 (27/12)
+- L'utente è passato direttamente alla 2.5: i quattro controlli finali sulla 2.51 (rientro a piedi, salva/ricarica, Load all / partial,
+  oggetto Scene) NON sono stati fatti; si fanno sulla 2.5.
+- Ramo Steam `2_5_old` (build 26161058), profilo "2.5 APM" deployato alle 00:12: RED4ext 1.31.0, Codeware 1.21.0, TweakXL 1.12.0,
+  CET 1.38.0, redscript 0.5.32 (Vortex mostra nomi vecchi, 1.20.3 e 0.5.31, ma i file sono questi) + mod 3339.
+- r6\cache\modded rinominata modded.251. Alle 00:18 gioco 2.5 (3.0.5813403), dist\ copiata e verificata, script ok.
+  Mod 3339 attivata con redMod sulla 2.5 (27/12 00:21; percorso da passare come -root="...", altrimenti "No mods found"; qui scrive solo mods.json).
+- Prova sulla 2.5 (00:21 - 00:24): l'utente conferma che funziona; nessun errore né crash, agganci ok, uscita pulita con 1 NPC, seno di V
+  (10 ossa), Load all su V e NPC. "LoadPose: nothing for section 0" (7 volte) è giusto: Load partial in Hair con pose di un'altra
+  acconciatura (dyng_back_chain*, l'NPC ha dyng_front*). Avviso su CriticalSpringDamp: sonda, già noto.
+  Non risultano nei log di 2.5 e 2.51: rientro a piedi con la DLL finale, Load partial riuscito, oggetto di Scene, posa salvata
+  (provati sulla 2.31, stesso codice).
+- Passo 6: zip creati e verificati in release\ (AdvancedPoseMod-1.6.0-game2.5.zip, -game2.31, -game2.51: dalla 1.6.0 tutti hanno la versione del gioco nel nome; DLL = build, script = scripts\).
+  Commit e push autorizzati (27/12). Release GitHub: le carica Claude su richiesta dell'utente, una per versione del gioco come per
+  la 1.5.0 (tag v1.6.0-CP2.51, v1.6.0-CP2.5, v1.6.0-CP2.31). Nexus: lo fa l'utente (testo in CHANGELOG-1.6.0.md).
+- Cartelle REDmod messe da parte nel gioco: tornando alla 2.31 o alla 2.51 rinominare r6\cache\modded.231 / modded.251 in modded
+  (o rifare il deploy REDmod); non avviare con quella di un'altra versione.
+- redMod.exe scrive REDmodLog.txt nella cartella da cui lo si lancia: non lanciarlo da questa cartella (il file è in git).

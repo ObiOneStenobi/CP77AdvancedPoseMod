@@ -14,7 +14,7 @@ and shared.
 Three files with the same features, one per game version:
 
 - `AdvancedPoseMod-<version>-game2.51.zip`: game 2.51
-- `AdvancedPoseMod-<version>.zip`: game 2.5
+- `AdvancedPoseMod-<version>-game2.5.zip`: game 2.5
 - `AdvancedPoseMod-<version>-game2.31.zip`: game 2.31, for setups whose other mods are not updated to 2.5 yet
 
 Install with Vortex, or extract the zip into the game folder (the one containing `bin`). Each file loads only on its
@@ -24,9 +24,14 @@ own game version.
 
 - Cyberpunk 2077 2.51, 2.5 or 2.31 (PC), with the matching file
 - [RED4ext](https://docs.red4ext.com) for that game version (2.51: 1.32.3 or later; 2.5: 1.31; 2.31: 1.30)
-- [redscript](https://github.com/jac3km4/redscript) for that game version (2.51: 1.0.6 or later)
+- [redscript](https://github.com/jac3km4/redscript) for that game version (2.51 and 2.5: 0.5.32 or later)
 - [Codeware](https://github.com/psiberx/cp2077-codeware) for that game version (2.51: 1.22.5 or later; 2.5: 1.21; 2.31: 1.20)
   (interface translations)
+
+Optional:
+
+- [Breast Jiggle Physics - enabled for TPP, FPP and Photomode](https://www.nexusmods.com/cyberpunk2077/mods/3339) (a separate
+  mod, adult page): gives V the breast skeleton in Photo Mode, needed only to pose the breasts of V. Tried on 2.51, 2.5 and 2.31.
 
 Windows only so far: Linux / Steam Deck (Proton) has not been tested.
 Any screen shape is supported (16:9, 16:10, ultrawide 21:9 / 32:9): the gizmos follow the game window's size.
@@ -154,7 +159,7 @@ closer.
   the back of the hand and *sideways* towards the thumb / the little finger, as for the feet. A pinned
   hand / foot turns only as far as the wrist / ankle can (joint limits). A straight leg / arm bends the natural way
   (knee forward, elbow back).
-- The pin row (**Off / World / Body**, under the limb buttons) sets the pin: *world* keeps the hand / foot where it is whatever the body does;
+- The pin row (**Off / World / Body / Hand**, under the limb buttons) sets the pin: *world* keeps the hand / foot where it is whatever the body does;
   *body* makes it follow the shoulder (hips) it hangs from, keeping the arm's (leg's) pose while the torso turns.
   Turning the pin on, or switching between world and body, leaves the hand / foot where it is.
 - While a limb is pinned, dragging its upper arm / forearm (thigh / shin) marker turns the elbow (knee) around the
@@ -212,13 +217,23 @@ closer.
   only, the spine, neck, wrists, palm and fingers within human ranges; a hand / foot pinned with IK still bends only as
   far as a wrist / ankle can). Dragging a value stops at the limit. Click the lock to turn them off for full control.
 - **In hand**: one row per hand. Click a hand's item to open the item list beside the panel: click the search box
-  to type (Enter takes the first result, Esc stops typing), filter with the **All / Weapons / Food / Other** tabs; recent items
-  come first. An item put there by the Photo Mode pose itself (e.g. the gun of an *Action* pose) shows as
-  "(pose)". **X** empties the hand; the **arrow** gives the pose's own item back. Weapons go in the right hand only (the game poses both hands around them); shards, braindances, quest and
-  misc items are not listed. Move
+  to type (Enter confirms the text and keeps the list open, Esc stops typing, the eraser clears it), filter with the tabs; recent items
+  come first and the star on a row adds it to the **Favorites** tab. **Mods** lists the items added by other mods (puzzle
+  piece). An item put there by the Photo Mode pose itself (e.g. the gun of an *Action* pose) shows as
+  "(pose)". **X** empties the hand; the **arrow** gives the pose's own item back. Weapons go in either hand; shards and
+  braindances are not listed. Move
   or rotate the item with the green hand prop marker. Items (and where they are held) are saved with the pose, the
   Photo Mode pose's own ones too (so the pose loads with them on any Photo Mode pose); **Reset** (Body) gives back the
   pose's own ones. Choosing, emptying or resetting items can be undone.
+- **Scene objects** (**Scene** tab of the item list): almost 9,000 objects of the game's scenes, not only items (no characters or
+  vehicles), one per hand and character. They follow the hand, are saved with the pose and can be undone. With World Builder
+  installed, the objects of its prop packs are listed too.
+- **Hair, Breasts, Clothes** (under Pose): the bones the game moves with physics, only the ones the visible hairstyle or
+  garment uses. The game gives V no breast skeleton in Photo Mode (many of its other characters have one): on V
+  the Breasts section needs a separate mod (see Requirements, optional). Moving a bone bends its chain. **Physics Off** keeps an edited chain still, **Physics On** keeps it moving with the
+  edits added. **Pin**: *Body* follows the head / body, *World* keeps the bone where it is in the scene. Mirror and
+  undo work here too; the trash icon resets only the section shown.
+- **Pin Hand** (IK row, hands only): the hand follows the other hand, or the item it holds.
 - While dragging a hand / foot (IK), the eyes' marker or Shift+dragging the hips / a held item, the **mouse wheel**
   moves it nearer or farther (the Photo Mode camera ignores the wheel meanwhile).
 - **Undo / Redo** (also **Ctrl+Z** / **Ctrl+Y**): every drag, button or value change is one step (up to 100).
