@@ -131,7 +131,15 @@ void OnCharacter(wchar_t aChar)
             }
         }
     }
-    else if (IsAllowed(aChar) && g_text.size() < Limit())
+    else if (IS_LOW_SURROGATE(aChar))
+    {
+        // Second half of a character stored as two: only after its first half, which left room for it.
+        if (!g_text.empty() && IS_HIGH_SURROGATE(g_text.back()))
+        {
+            g_text.push_back(aChar);
+        }
+    }
+    else if (IsAllowed(aChar) && g_text.size() + (IS_HIGH_SURROGATE(aChar) ? 1 : 0) < Limit())
     {
         g_text.push_back(aChar);
     }

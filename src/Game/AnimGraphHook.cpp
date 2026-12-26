@@ -452,7 +452,10 @@ void FreezeAnimation(const APM::Pose::Target& aTarget, RED4ext::QsTransform* aBo
     {
         if (i >= aTarget.boneNames.size() || !IsGameLookAtBone(aTarget, aTarget.boneNames[i]))
         {
+            // The scale stays the live one: other mods scale bones (a hidden head, body sizes).
+            const auto scale = aBones[i].Scale;
             aBones[i] = frozen.bones[i];
+            aBones[i].Scale = scale;
         }
     }
 }

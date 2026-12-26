@@ -11,8 +11,9 @@ and shared.
 - [Nexus Mods](https://www.nexusmods.com/cyberpunk2077/mods/35013)
 - [GitHub Releases](https://github.com/ObiOneStenobi/CP77AdvancedPoseMod/releases)
 
-Two files with the same features, one per game version:
+Three files with the same features, one per game version:
 
+- `AdvancedPoseMod-<version>-game2.51.zip`: game 2.51
 - `AdvancedPoseMod-<version>.zip`: game 2.5
 - `AdvancedPoseMod-<version>-game2.31.zip`: game 2.31, for setups whose other mods are not updated to 2.5 yet
 
@@ -21,10 +22,10 @@ own game version.
 
 ## Requirements
 
-- Cyberpunk 2077 2.5 or 2.31 (PC), with the matching file
-- [RED4ext](https://docs.red4ext.com) for that game version (2.5: 1.31 or later; 2.31: 1.30)
-- [redscript](https://github.com/jac3km4/redscript)
-- [Codeware](https://github.com/psiberx/cp2077-codeware) for that game version (2.5: 1.21 or later; 2.31: 1.20)
+- Cyberpunk 2077 2.51, 2.5 or 2.31 (PC), with the matching file
+- [RED4ext](https://docs.red4ext.com) for that game version (2.51: 1.32.3 or later; 2.5: 1.31; 2.31: 1.30)
+- [redscript](https://github.com/jac3km4/redscript) for that game version (2.51: 1.0.6 or later)
+- [Codeware](https://github.com/psiberx/cp2077-codeware) for that game version (2.51: 1.22.5 or later; 2.5: 1.21; 2.31: 1.20)
   (interface translations)
 
 Windows only so far: Linux / Steam Deck (Proton) has not been tested.
@@ -48,11 +49,13 @@ cmake --preset vs2022
 cmake --build --preset release
 ```
 
-The game 2.31 build uses the same sources with the older RED4ext.SDK (`APM_GAME_231`):
+The game 2.31 and 2.51 builds use the same sources with their own RED4ext.SDK (`APM_GAME_231`, `APM_GAME_251`):
 
 ```powershell
 cmake --preset vs2022-231
 cmake --build --preset release-231
+cmake --preset vs2022-251
+cmake --build --preset release-251
 ```
 
 ## Deploy for testing
@@ -234,7 +237,7 @@ Pose files are written to `<game>\red4ext\plugins\AdvancedPoseMod\poses\<name>.j
   also shown offset without this mod). Other characters work with it.
 - Rogue (white hair): a piece of her jacket stays still in space. The game does it, also without this mod.
 
-- Characters added in Photo Mode can be posed when they are human (V's skeleton); animals and objects have unrelated
+- Characters added in Photo Mode can be posed when they have a human skeleton (V's bones); animals and objects have unrelated
   skeletons and stay unsupported. Their eyelids follow edited eyes like the neutral expression.
 - The eyelids follow edited eyes with the share measured for each of the 15 base game expressions; expressions added
   by other mods follow like the neutral one (a closed-eye mod expression may open slightly when the eyes turn).
@@ -242,9 +245,11 @@ Pose files are written to `<game>\red4ext\plugins\AdvancedPoseMod\poses\<name>.j
   character's face rig has no track for: added to the bones (male head for male characters), without correctives; the
   rows then start at 0 and the lips together / tighten and jaw close / clench rows do nothing there.
 - No automatic feet on the ground: place the feet with IK.
-- Built for game version 2.5; on another version the game still starts, but the mod stays off and the panel reports
-  an unsupported version until the mod is updated. `config.ini` `[Compatibility] AllowUnknownGameVersion=1` tries it
+- Each file is built for one game version (2.31, 2.5 or 2.51); on another version the game still starts, but the mod
+  stays off (the log says which file to install). `config.ini` `[Compatibility] AllowUnknownGameVersion=1` tries it
   anyway (at your own risk: if the update moved what the mod reads, the game can crash).
+- Mods that change Photo Mode's Look at camera (e.g. to hold the look still) are overridden while it is set to
+  "camera": `config.ini` `[Compatibility] GameLookAt=1` leaves the head and the back to the game's own turn.
 
 ## Translations
 

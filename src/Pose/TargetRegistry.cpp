@@ -273,9 +273,17 @@ bool HasBoneCount(uint32_t aCount)
 bool HasBone(uint32_t aCharacter, uint64_t aBoneHash)
 {
     const auto targets = Snapshot();
+    const int32_t group = PhysicsBones::GroupOfVirtual(aBoneHash); // a virtual bone: there while its members are
     return std::any_of(targets->begin(), targets->end(), [&](const Target& aTarget) {
-        return aTarget.photoModeSlot == aCharacter && aTarget.hasOwnBones &&
-               std::find(aTarget.boneNames.begin(), aTarget.boneNames.end(), aBoneHash) != aTarget.boneNames.end();
+        if (aTarget.photoModeSlot != aCharacter || !aTarget.hasOwnBones)
+        {
+            return false;
+        }
+        if (group >= 0)
+        {
+            return std::find(aTarget.groups.begin(), aTarget.groups.end(), static_cast<int8_t>(group)) != aTarget.groups.end();
+        }
+        return std::find(aTarget.boneNames.begin(), aTarget.boneNames.end(), aBoneHash) != aTarget.boneNames.end();
     });
 }
 

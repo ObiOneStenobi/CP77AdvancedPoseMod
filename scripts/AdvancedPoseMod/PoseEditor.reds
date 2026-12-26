@@ -3409,6 +3409,11 @@ public class APM_PoseEditor extends IScriptable {
             // Not proof that it has no model (slow loading): it can be chosen again.
             ArrayPush(this.m_emptySlotItems, number);
             APM_LogInfo("Items: did not reach the hand, still in the list");
+            this.SetStatus(APM_TextWith("APM-Msg-ItemNotLoaded", "{0} did not load: try again", IsDefined(record) ? this.ItemPickerName(record) : APM_Text("APM-Item-ThisItem", "This item")));
+            if this.m_pickerOpen {
+                this.UpdatePickerResults();
+            }
+            return;
         }
         this.SetStatus(APM_TextWith("APM-Msg-NoModel", "{0} has no model to hold", IsDefined(record) ? this.ItemPickerName(record) : APM_Text("APM-Item-ThisItem", "This item")));
         if this.m_pickerOpen {

@@ -493,25 +493,42 @@ void AddPuppetTargets(std::vector<APM::Pose::Target>& targets, uint64_t puppet, 
     PhysicsProbe::LogPuppet(puppet, aCharacter, targets, first); // [Probe] Physics=1 only
 }
 
-// An added character can be posed when its main skeleton is a human one, like V's ("root", 71 bones). Animals and
-// objects have unrelated skeletons.
-// aLargerRig: the main skeleton may have more bones than the 71 of the Photo Mode puppets (the player's own entity,
-// shown in a vehicle, has a 152-bone "root").
-bool IsHumanCharacter(const std::vector<APM::Pose::Target>& aTargets, uint64_t aPuppet, bool aLargerRig = false)
+// A character can be posed when its main skeleton is a human one, like V's: "root", 71 bones on the Photo Mode puppets,
+// more on other bodies (the player's own entity, shown in a vehicle, has 152; characters that come with other mods may
+// have their own). Recognised by the bones the editor works on. Animals and objects have unrelated skeletons.
+// aWhyNot: what is missing (for the log).
+bool IsHumanCharacter(const std::vector<APM::Pose::Target>& aTargets, uint64_t aPuppet, std::string* aWhyNot = nullptr)
 {
-    static const uint64_t required[] = {RED4ext::CName("Hips").hash, RED4ext::CName("Spine3").hash,
-                                        RED4ext::CName("Head").hash, RED4ext::CName("LeftHand").hash,
-                                        RED4ext::CName("RightFoot").hash};
+    static constexpr const char* required[] = {"Hips",      "Spine",       "Spine1",    "Spine2",   "Spine3",
+                                               "Neck",      "Head",        "LeftArm",   "RightArm", "LeftForeArm",
+                                               "RightForeArm", "LeftHand", "RightHand", "LeftUpLeg", "RightUpLeg",
+                                               "LeftLeg",   "RightLeg",    "LeftFoot",  "RightFoot"};
+    std::string why = "no \"root\" skeleton";
     for (const auto& target : aTargets)
     {
-        if (target.entity != aPuppet || target.debugName != "root" || target.boneNames.size() < 71 ||
-            (!aLargerRig && target.boneNames.size() != 71))
+        if (target.entity != aPuppet || target.debugName != "root")
         {
             continue;
         }
-        return std::all_of(std::begin(required), std::end(required), [&](uint64_t aHash) {
-            return std::find(target.boneNames.begin(), target.boneNames.end(), aHash) != target.boneNames.end();
-        });
+        const auto& names = target.boneNames;
+        std::string missing;
+        for (const char* bone : required)
+        {
+            if (std::find(names.begin(), names.end(), RED4ext::CName(bone).hash) == names.end())
+            {
+                missing += std::string(missing.empty() ? "" : ", ") + bone;
+            }
+        }
+        if (names.size() >= 71 && missing.empty())
+        {
+            return true;
+        }
+        why = "\"root\" skeleton with " + std::to_string(names.size()) + " bones" +
+              (missing.empty() ? "" : ", without " + missing);
+    }
+    if (aWhyNot)
+    {
+        *aWhyNot = why;
     }
     return false;
 }
@@ -670,7 +687,7 @@ void RefreshTargets(void* aSystem)
         std::vector<Pose::Target> own;
         AddPuppetTargets(own, player, 0, players[0].second, animatedCls, config);
         complete = complete && hasRoot(own);
-        const bool human = IsHumanCharacter(own, player, true);
+        const bool human = IsHumanCharacter(own, player);
         if (s_playerSession != g_sessionId.load())
         {
             // Research (vehicles): what the player entity is and which skeletons it has, once per session.
@@ -727,8 +744,16 @@ void RefreshTargets(void* aSystem)
         std::vector<Pose::Target> added;
         AddPuppetTargets(added, puppet, i + 1, characterType, animatedCls, config);
         complete = complete && hasRoot(added);
-        if (!IsHumanCharacter(added, puppet))
+        std::string whyNot;
+        if (!IsHumanCharacter(added, puppet, &whyNot))
         {
+            // Once per puppet, when its skeletons are complete (they load over a few updates).
+            static std::array<uint64_t, Pose::Characters::Count> s_refused{};
+            if (hasRoot(added) && s_refused[i + 1] != puppet)
+            {
+                s_refused[i + 1] = puppet;
+                Log::Info("PhotoMode: character %u cannot be posed: %s", i + 1, whyNot.c_str());
+            }
             continue;
         }
         puppets[i + 1] = puppet;
@@ -809,6 +834,7 @@ bool Detour_Activate(void* aSystem)
 void ActivateSession()
 {
     APM::Config::Load();
+    APM::Pose::LookAtCamera::g_leftToGame = APM::Config::Get().gameLookAt;
     APM::Pose::LookAtCamera::Reset(); // the game starts every session with "Look at camera" off
     APM::Pose::LookAtCamera::ForgetCamera();
     APM::AnimGraphHook::OnPhotoModeActivated();

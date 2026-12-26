@@ -261,7 +261,7 @@ uint32_t RefreshPhysicsEntries()
             {
                 continue;
             }
-            if (Pose::TargetRegistry::HasBone(slot, hash) || Pose::PhysicsBones::GroupOfVirtual(hash) >= 0)
+            if (Pose::TargetRegistry::HasBone(slot, hash))
             {
                 bones.insert(hash); // checked again next time
                 continue;

@@ -228,8 +228,9 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Item-Nothing", "Nothing - click to choose");
         this.Text("APM-Item-FromPose", "{0} (pose)");
         this.Text("APM-Msg-NoLeftHand", "{0} cannot be held in the left hand");
-        this.Text("APM-Msg-NoModel", "{0} has no model to hold");
+        this.Text("APM-Msg-ItemNotLoaded", "{0} did not load: try again");
         this.Text("APM-Item-ThisItem", "This item");
+        this.Text("APM-Msg-NoModel", "{0} has no model to hold");
         this.Text("APM-Msg-ScenePropFailed", "This object could not be created");
         this.Text("APM-Msg-ScenePropCharacter", "Characters cannot be held");
         this.Text("APM-Msg-RenameFailed", "Could not rename {0}");

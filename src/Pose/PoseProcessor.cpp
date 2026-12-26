@@ -1565,7 +1565,9 @@ void ProcessMainSkeleton(const APM::Pose::Target& aTarget, RED4ext::QsTransform*
             for (const char* name : LookAtChain)
             {
                 const int32_t bone = IndexOf(aTarget, Hash(name));
+                const auto scale = aBones[bone].Scale; // live: other mods may scale the head
                 aBones[bone] = withoutLookAt[bone];
+                aBones[bone].Scale = scale;
             }
         }
         if (useIk)

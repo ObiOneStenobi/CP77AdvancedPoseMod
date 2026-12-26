@@ -1,6 +1,6 @@
 # STATO – AdvancedPoseMod 1.6.0 in sviluppo (1.5.0 su Nexus)
 
-Aggiornato: 2026-12-26 (riprendere da "Controllo totale (26/12)" in fondo, poi "DA FARE (20/11)")
+Aggiornato: 2026-12-26 (riprendere da "Correzioni del controllo totale (26/12)" in fondo, poi "DA FARE (20/11)")
 
 ## Obiettivo 1.4.0
 1. Supporto gioco 2.5 (3.0.88.46235) oltre alla 2.31 (3.0.80.51928).
@@ -830,7 +830,7 @@ prova props; le props di scena come funzione completa e gli ultimi ritocchi sono
 6. In attesa (scelta dell'utente): pose adattate all'altezza; controllo d'insieme del seno (codice spento in
    PhysicsBones::Groups) e pin catena sui fianchi (2, non offerto).
 
-## Controllo totale (26/12): segnalazioni Nexus + revisione del codice (niente corretto, niente provato in gioco)
+## Controllo totale (26/12): segnalazioni Nexus + revisione del codice (corretto: vedi la sezione dopo)
 Deciso dall'utente: la prossima versione esce in tre file: 2.31, 2.5 e 2.51 (l'utente può installare la 2.51 quando c'è
 una build da provare). Patch 2.51 uscita l'8/12 = 3.0.88.65183: RED4ext 1.32.3 (minimo 2.51), SDK f9b8e142, redscript
 1.0.6, Codeware 1.22.5 / 1.23.0, CET 1.39.2. PE = PoseEditor.reds. [C] = confermato nel codice, [P] = plausibile.
@@ -873,7 +873,33 @@ una build da provare). Patch 2.51 uscita l'8/12 = 3.0.88.65183: RED4ext 1.32.3 (
 Causa NON trovata: viso fermo nel veicolo, pulsante Pose editor che sparisce, selettore dei personaggi assente (un
 utente l'ha risolto togliendo una "Boneware patch mod"): servono log con Log=1.
 Già a posto: valore trascinato sopra "0" (1.4.0); nativi 165 / 165 coerenti; dist, dist231 e gioco uguali alle build.
-Ordine proposto delle correzioni (in attesa di ok): 1, 2, 3, 4, 5, 6, 7, 8 (più di 4 attori dopo la 1.6.0).
+
+## Correzioni del controllo totale (26/12): punti 1-8 fatti, NIENTE ancora provato in gioco
+Commit e push li ha fatti Claude (autorizzato per questo lavoro). Tre build senza errori, script ok (redscript 0.5.32).
+1. 2.51: terza build (preset vs2022-251, build251, dist251). Versione sconosciuta: nativi non registrati, il gioco parte.
+2. Uscita: handle assegnati e non ricostruiti (ReturnHandle), catene ferme condivise (shared_ptr), mesh lasciate a
+   fine Photo Mode.
+3. Palpebre: nodo Sermo condiviso con contatore; scadenza dello sguardo 1000 ms; L+R imposta anche il lato diverso.
+4. Marker su schermi più stretti di 16:9: APM_ScreenTop() = (altezza canvas - 2160) / 2, layer dei gizmo spostato in su.
+5. File: NamedFiles::Write (.tmp + rename), lettura senza eccezioni, nomi UTF-8, Save new salva gli oggetti, conferme
+   annullate al cambio di pannello / personaggio / selezione, Overwrite dice se il salvataggio non riesce.
+6. Comandi: braccio con limiti swing-twist (src/Math/SwingTwist.hpp), dita che scorrono lungo il limite, il ripeti si
+   perde solo se lo stato cambia, drag chiusi dopo Alt+Tab, tasti rapidi solo in Photo Mode.
+7. Ossa fisiche: modifiche tenute se lo scheletro c'è ma non è campionato (TargetRegistry::HasBone); specchio con i pin
+   e, con la fisica accesa, della sola modifica; 16 scheletri / 40 ossa.
+8. Compatibilità: scala delle ossa lasciata viva con l'animazione ferma; config.ini [Compatibility] GameLookAt=1 lascia
+   Look at camera al gioco (scelto il config.ini, non un pulsante: nessun testo nuovo); NPC accettati con ogni "root" di
+   almeno 71 ossa che ha quelle umane, altrimenti il log dice perché no; oggetti controllati per mano.
+Restano: più di 4 attori (dopo la 1.6.0); viso fermo nel veicolo, pulsante che sparisce, selettore assente (servono log).
+
+### Da provare in gioco
+- 2.51 (dist251): il gioco parte, il pannello si apre, una posa si applica; cambio della posa di Photo Mode con Pose ON.
+- 2.31 e 2.5: uscita da Photo Mode con NPC aggiunti, più volte; dopo molto tempo; con capelli / vestiti modificati.
+- Palpebre con 2-4 personaggi; finestra 16:10 o verticale: marker sulle ossa, trascinamento, occhi.
+- Braccio oltre 90 gradi con i limiti; pose con accenti e "(1)"; annulla / ripeti; Alt+Tab durante un trascinamento.
+- Specchio delle ossa fisiche con pin e con fisica accesa (Log=1: righe "Mirror physics:").
+- GameLookAt=1 con Photo Mode Tools; Immersive Third Person con la posa attiva.
+Verifica script per la 2.51 non completa: serve Codeware 1.23.0 (2,7 MB, da approvare).
 
 ## Note
 - Cartella download Vortex: C:\Users\ObiOneStenobi\AppData\Roaming\Vortex\downloads\cyberpunk2077

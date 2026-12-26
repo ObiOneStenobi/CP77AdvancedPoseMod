@@ -57,6 +57,7 @@ void Load()
         static_cast<float>(std::atof(ReadString(file, L"Probe", L"PhysicsTestAngle").c_str()));
     v.debugLog = ReadBool(file, L"Debug", L"Log", v.debugLog);
     v.allowUnknownGameVersion = ReadBool(file, L"Compatibility", L"AllowUnknownGameVersion", v.allowUnknownGameVersion);
+    v.gameLookAt = ReadBool(file, L"Compatibility", L"GameLookAt", v.gameLookAt);
     Log::g_verbose = v.debugLog;
 
     {
@@ -64,9 +65,9 @@ void Load()
         g_values = v;
     }
 
-    Log::Info("Config loaded: probe=%d budget=%u dumpRig=%d debugLog=%d allowUnknownGameVersion=%d",
+    Log::Info("Config loaded: probe=%d budget=%u dumpRig=%d debugLog=%d allowUnknownGameVersion=%d gameLookAt=%d",
               v.probeEnabled ? 1 : 0, v.probeScanBudget, v.probeDumpRig ? 1 : 0, v.debugLog ? 1 : 0,
-              v.allowUnknownGameVersion ? 1 : 0);
+              v.allowUnknownGameVersion ? 1 : 0, v.gameLookAt ? 1 : 0);
     if (v.probeFaceTracks)
     {
         Log::Info("Config: face track probe on, track '%s' + %.2f", v.probeFaceTrack.c_str(), v.probeFaceTrackWeight);

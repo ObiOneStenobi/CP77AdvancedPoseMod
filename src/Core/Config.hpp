@@ -29,6 +29,8 @@ struct Values
     std::string probePhysicsTestBone;
     float probePhysicsTestAngle = 0.f;
     bool debugLog = false;            // detailed diagnostics in the log
+    // Photo Mode's Look at camera stays the game's own turn (for mods that change it), instead of the plugin's.
+    bool gameLookAt = false;
     bool allowUnknownGameVersion = false; // install the hooks on a game version the plugin was not built for (risky)
 };
 

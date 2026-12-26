@@ -26,6 +26,9 @@ inline std::array<std::atomic<uint32_t>, 4> g_poseGeneration{};
 // Look at camera left out for a character: V when the player itself is posed in a vehicle (the menu option is off
 // there, but a mod restoring the last settings can still send it on; the game does not turn the player then).
 inline std::array<std::atomic<bool>, 4> g_ignored{};
+// config.ini [Compatibility] GameLookAt=1: "camera" is left to the game too, handled like "custom" (another mod that
+// holds the game's look at still, for example, keeps working).
+inline std::atomic<bool> g_leftToGame{false};
 
 inline void SetPose(size_t aCharacter, size_t aField, int32_t aValue)
 {
@@ -169,12 +172,14 @@ inline int32_t Reach(uint32_t aCharacter)
 // user places, which the plugin does not know: those bones are then left as the game animates them.
 inline bool AimsAtCamera(uint32_t aCharacter)
 {
-    return aCharacter < g_mode.size() && !g_ignored[aCharacter] && g_mode[aCharacter] == 1;
+    return aCharacter < g_mode.size() && !g_ignored[aCharacter] && !g_leftToGame && g_mode[aCharacter] == 1;
 }
 
+// The game's own turn is the one shown: "custom", or "camera" too when it is left to the game.
 inline bool IsCustom(uint32_t aCharacter)
 {
-    return aCharacter < g_mode.size() && !g_ignored[aCharacter] && g_mode[aCharacter] == 2;
+    return aCharacter < g_mode.size() && !g_ignored[aCharacter] &&
+           (g_mode[aCharacter] == 2 || (g_leftToGame && g_mode[aCharacter] == 1));
 }
 
 // The active camera in a character's model space, sent by the editor every frame (used to turn a full base pose
