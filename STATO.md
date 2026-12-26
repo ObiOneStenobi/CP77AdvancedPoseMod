@@ -942,12 +942,14 @@ template, senza record, e PlayerPuppet / mappa / veicoli lo leggono senza contro
 - Cartella download Vortex: C:\Users\ObiOneStenobi\AppData\Roaming\Vortex\downloads\cyberpunk2077
 - Gioco: C:\Program Files (x86)\Steam\steamapps\common\Cyberpunk 2077
 
-## Marker in 16:10 (26/12): a posto, provato in gioco a 1680x1050 e 1920x1080
-- A 1680x1050 l'interfaccia (m_layer) è 3840x2400 e parte dal bordo alto dello schermo (log); APM_ScreenTop la dava alta
-  2160 e centrata: marker 52 px troppo in alto. Ora MeasureScreenTop, solo sotto 16:9; 16:9 e ultrawide restano a 0
-  (l'ultrawide funziona, confermato dagli utenti).
-- DA CORREGGERE, formati verticali (segnalazione Nexus, 1728x2160): LocalToGlobal risponde in unità dell'interfaccia (scala 1
-  a ogni risoluzione, non pixel), quindi con ogni probabilità dà 0 anche se l'interfaccia è centrata, e i marker tornano
-  in basso. Usare solo la dimensione: (altezza canvas - altezza di m_layer) / 2, che dà 0 a 1680x1050 e 1320 a 1728x2160
-  (se lì l'interfaccia è alta 2160, come sembra dallo screenshot dell'utente). Provare in 5:4 o verticale.
+## Marker sotto 16:9 (26/12): a posto, provato in gioco a 1680x1050 e 1280x1024; hotsampling da confermare
+- MeasureScreenTop = (altezza canvas - altezza di m_layer) / 2, letta di continuo, solo sotto 16:9; 16:9 e ultrawide restano
+  a 0 (l'ultrawide funziona, confermato dagli utenti).
+- Risoluzione dal menu del gioco: l'interfaccia si adatta (3840x2400 a 1680x1050, 3840x3072 a 1280x1024), spostamento 0; per
+  circa mezzo secondo resta quella di prima e lo spostamento la segue (120, 336).
+- Hotsampling (segnalazione Nexus, Otis, 1728x2160): cambia l'immagine (camera 0.8) ma non l'interfaccia, alta 2160 e centrata:
+  spostamento 1320. Verificato sullo screenshot dell'utente (i suoi marker cadono sulle articolazioni), non in gioco: la
+  finestra ridimensionata da fuori (senza bordi o Finestra, anche con WM_EXITSIZEMOVE) lascia il gioco in 16:9 e schiaccia
+  l'immagine; Otis per Cyberpunk vale dalla 2.51. Da chiedere conferma all'utente, anche per il trascinamento.
+- WidgetUtils.LocalToGlobal non va usato per questo: risponde in unità dell'interfaccia.
 - Pulsanti Load all / Load partial, Rename e Delete affiancati: provati in gioco.

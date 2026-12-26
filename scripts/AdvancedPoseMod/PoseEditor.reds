@@ -701,9 +701,8 @@ public class APM_PoseEditor extends IScriptable {
     }
 
     // How far below the top of the screen the game's interface (our layer) starts, in canvas units. Always 0 on 16:9 and
-    // wider screens (21:9, 32:9). On narrower ones it depends on the format: at 1680x1050 the interface starts at the
-    // top, at 1728x2160 it is 2160 high in the middle of the screen. So there it is read from where the layer is drawn;
-    // when that cannot be used, the interface is taken as centered.
+    // wider screens (21:9, 32:9). On narrower ones the interface is centered, and its height depends on the format: at
+    // 1680x1050 it covers the screen (2400 of 2400), at 1728x2160 it stays 2160 high (of 4800).
     private func MeasureScreenTop() -> Float {
         let height = APM_ScreenHeight();
         if height < 2160.5 || !IsDefined(this.m_layer) || !IsDefined(this.m_sizeProbe) {
@@ -713,24 +712,7 @@ public class APM_PoseEditor extends IScriptable {
         if corner.Y < 1000.0 {
             return this.m_screenTop; // not laid out yet
         }
-        let drawn = this.LayerOnScreen();
-        if drawn.Z > 0.01 && AbsF(drawn.X / drawn.Z) < 4.0 {
-            let top = drawn.Y / drawn.Z;
-            if top > -4.0 && top < height * 0.5 {
-                return MaxF(top, 0.0);
-            }
-        }
         return MaxF((height - corner.Y) * 0.5, 0.0);
-    }
-
-    // Where the layer's top left corner is drawn (X, Y) and how much of that measure one canvas unit is (Z).
-    private func LayerOnScreen() -> Vector4 {
-        let corner: Vector2;
-        let inside: Vector2;
-        inside.Y = 1000.0;
-        let origin = WidgetUtils.LocalToGlobal(this.m_layer, corner);
-        let below = WidgetUtils.LocalToGlobal(this.m_layer, inside);
-        return APM_Vector(origin.X, origin.Y, (below.Y - origin.Y) / 1000.0, 1.0);
     }
 
     // The gizmo layers cover the whole screen: they follow the screen size (resolution or window changes).
@@ -752,14 +734,13 @@ public class APM_PoseEditor extends IScriptable {
             this.m_lineLayer.SetSize(width, height);
         }
         let interfaceSize = this.m_layer.GetChildPosition(this.m_sizeProbe);
-        let drawn = this.LayerOnScreen();
         let size = APM_GetViewportSize();
         let camera = GameInstance.GetCameraSystem(GetGameInstance());
         let cameraAspect = IsDefined(camera) ? camera.GetAspectRatio() : 0.0;
         APM_LogInfo("Screen " + FloatToStringPrec(size.X, 0) + "x" + FloatToStringPrec(size.Y, 0) + ": gizmo canvas "
             + FloatToStringPrec(width, 0) + "x" + FloatToStringPrec(height, 0) + ", interface top "
             + FloatToStringPrec(top, 0) + " (size " + FloatToStringPrec(interfaceSize.X, 0) + "x" + FloatToStringPrec(interfaceSize.Y, 0)
-            + ", drawn at " + FloatToStringPrec(drawn.X, 1) + ", " + FloatToStringPrec(drawn.Y, 1) + ", scale " + FloatToStringPrec(drawn.Z, 4) + "), camera aspect " + FloatToStringPrec(cameraAspect, 3));
+            + "), camera aspect " + FloatToStringPrec(cameraAspect, 3));
     }
 
     public func Update(timeDelta: Float) {
