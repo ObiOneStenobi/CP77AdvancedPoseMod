@@ -915,13 +915,13 @@ void SetValue(uint32_t aAttribute, float aValue)
         {
             const size_t pose = aAttribute - Attr::FacePose;
             const float weight = std::clamp(aValue / 100.f, 0.f, g_faceUnlocked ? 4.f : 1.f);
-            if (!Same(weight, Pose::FacePoses::ShownValue(pose)))
+            // Each side on its own: with L+R the other one may differ although this one already has the value.
+            const int32_t mirror = g_faceLinked ? Pose::FacePoses::Mirror(pose) : -1;
+            for (const int32_t side : {static_cast<int32_t>(pose), mirror})
             {
-                Pose::PoseOverrides::SetFaceWeight(pose, weight);
-                const int32_t mirror = Pose::FacePoses::Mirror(pose);
-                if (g_faceLinked && mirror >= 0)
+                if (side >= 0 && !Same(weight, Pose::FacePoses::ShownValue(static_cast<size_t>(side))))
                 {
-                    Pose::PoseOverrides::SetFaceWeight(static_cast<size_t>(mirror), weight);
+                    Pose::PoseOverrides::SetFaceWeight(static_cast<size_t>(side), weight);
                 }
             }
         }

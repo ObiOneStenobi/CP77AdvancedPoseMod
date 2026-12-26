@@ -174,7 +174,7 @@ std::pair<float, float> Difference(const RED4ext::QsTransform* aA, const RED4ext
     return {degrees, meters};
 }
 constexpr uint64_t SolverFaceTimeout = 1000;
-constexpr uint64_t GazeTimeout = 250;
+constexpr uint64_t GazeTimeout = 1000; // longer than a slow frame (high resolution shots): the eyes snapped for one
 constexpr uint64_t ExpressionSettleMs = 500; // after a change in the menu, before the new expression is read
 constexpr float MaxLoadedValue = 4.f;        // values of a saved expression (other mods' expressions go above 1)
 

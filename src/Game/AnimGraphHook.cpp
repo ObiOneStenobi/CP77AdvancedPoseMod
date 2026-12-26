@@ -1047,19 +1047,44 @@ void FaceInput_Sample(void* aNode, void* aContext, void* a3, SampleOutput* aOut)
     APM::CrashGuard::Guard("face tracks (facial solver input)", [&] { OnFaceTracks(aContext, aOut); });
 }
 
+// Characters share the graph's nodes and their faces are solved on several threads at once: the copy stays on an input
+// node until the last solver using it is done. (Put back by the first one to finish, the others missed their face tracks
+// for a frame: eyelids and expressions flickered.)
+std::mutex g_fakeUsersMutex;
+std::unordered_map<volatile LONG64*, uint32_t> g_fakeUsers;
+
+void AcquireFakeVtable(volatile LONG64* aObject, LONG64 aCopy)
+{
+    std::scoped_lock lock(g_fakeUsersMutex);
+    ++g_fakeUsers[aObject];
+    InterlockedExchange64(aObject, aCopy);
+}
+
+void ReleaseFakeVtable(volatile LONG64* aObject, LONG64 aCopy, LONG64 aOriginal)
+{
+    std::scoped_lock lock(g_fakeUsersMutex);
+    const auto it = g_fakeUsers.find(aObject);
+    if (it == g_fakeUsers.end() || --it->second > 0)
+    {
+        return;
+    }
+    g_fakeUsers.erase(it);
+    InterlockedCompareExchange64(aObject, aOriginal, aCopy);
+}
+
 // The solver sampled with the vtable copy on its input node; the node gets its own vtable back even when the call
 // ends with an exception (no C++ objects here: __try/__finally).
 void SampleWithFakeVtable(volatile LONG64* aObject, LONG64 aCopy, LONG64 aOriginal, void* aNode, void* aContext, void* a3,
                           SampleOutput* aOut)
 {
-    InterlockedExchange64(aObject, aCopy);
+    AcquireFakeVtable(aObject, aCopy);
     __try
     {
         g_origSermoSample(aNode, aContext, a3, aOut);
     }
     __finally
     {
-        InterlockedCompareExchange64(aObject, aOriginal, aCopy);
+        ReleaseFakeVtable(aObject, aCopy, aOriginal);
     }
 }
 
