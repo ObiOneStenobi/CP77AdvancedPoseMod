@@ -918,6 +918,14 @@ template, senza record, e PlayerPuppet / mappa / veicoli lo leggono senza contro
   Prova a banco del registro con crash simulati: ok. Copiato nel gioco (2.31) il 26/12, mai avviato. Con probe\objects_test_list.txt si prova un altro elenco (per esempio
   le 244 voci tolte, copia in release\scene_props_tolte_26-12.txt).
 
+### Risultato della prova automatica (2.31, 26/12)
+- Finita, nessun crash: 8.932 / 8.932 oggetti Scene creati, 975 oggetti in mano. Nessuna voce tolta da scene_props.txt.
+- 155 oggetti in mano non arrivano mai (dopo 4 s): 135 non hanno un modello nel gioco (dischi, BD, shard, chiavi, oggetti di
+  missione), 20 ce l'hanno ma il gioco non lo mette in mano. Tolti dal menu 154 (src/Scripting/ItemsNeverHeld.inc, letto da
+  APM_ItemKnownWithoutModel); resta mq014_air_braindance, che ha un modello valido. Altri 40 senza parti
+  visibili dopo 0,35 s (il controllo normale, a 3 s, li toglie da solo).
+- Prova spenta nel config.ini del gioco.
+
 ## Menu a due livelli e caricamento parziale (26/12): FATTO, da provare in gioco
 - Riga in alto Pose | Face (ognuno la sua libreria); sotto Pose: Body | Hair | Breasts | Clothes, stesse pose, libreria sempre in
   fondo (stessa cartella e selezione). Hands e oggetti in mano solo in Body. "Pose" riapre l'ultima sezione (m_poseSection).
@@ -928,7 +936,7 @@ template, senza record, e PlayerPuppet / mappa / veicoli lo leggono senza contro
 - Da provare: ogni sezione con Load everything / only, Annulla dopo un caricamento parziale, posa di un'altra acconciatura.
 - Prova a banco (35 controlli: sezioni, Annulla / Ripeti più volte, posa spenta, formato dei file uguale a prima) e revisione
   indipendente: ok. Un osso con pin World caricato su un corpo diverso viene tirato dov'era in quella posa (scritto nel README).
-- NON copiato nel gioco (prova automatica degli oggetti in corso): DLL e script vanno copiati insieme.
+- Copiato nel gioco (2.31) il 26/12, da provare.
 
 ## Note
 - Cartella download Vortex: C:\Users\ObiOneStenobi\AppData\Roaming\Vortex\downloads\cyberpunk2077

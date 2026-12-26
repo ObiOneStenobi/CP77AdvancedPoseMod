@@ -2828,7 +2828,7 @@ public class APM_PoseEditor extends IScriptable {
                 let category = IsDefined(record) ? this.ItemCategory(record, isMod) : 0;
                 if category > 0 && APM_ItemKnownWithoutModel(number) {
                     category = 0;
-                    this.m_itemSkipReason = "no visible model (found when held, items_without_model.txt)";
+                    this.m_itemSkipReason = "no model to hold (known by the mod, or found when held: items_without_model.txt)";
                 }
                 if category > 0 && APM_ObjectCrashed(number, "") {
                     category = 0;

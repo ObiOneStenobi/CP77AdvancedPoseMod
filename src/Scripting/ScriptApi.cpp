@@ -791,11 +791,14 @@ void PropRecordAt(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
 }
 
 // Items found without a model to show once held (red4ext\plugins\AdvancedPoseMod\items_without_model.txt, one record
-// number per line): left out of the picker in later sessions too. Deleting the file offers them again.
+// number per line): left out of the picker in later sessions too. Deleting the file offers them again (not the ones of
+// ItemsNeverHeld.inc).
 std::filesystem::path NoModelFile()
 {
     return APM::GetRuntime().pluginDir / L"items_without_model.txt";
 }
+
+#include "ItemsNeverHeld.inc"
 
 std::unordered_set<uint64_t>& NoModelRecords()
 {
@@ -815,6 +818,7 @@ std::unordered_set<uint64_t>& NoModelRecords()
             }
         }
         APM::Log::Verbose("Props: %zu items without a model remembered", records.size());
+        records.insert(std::begin(ItemsNeverHeld), std::end(ItemsNeverHeld));
     }
     return records;
 }
