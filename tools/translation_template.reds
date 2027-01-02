@@ -132,6 +132,13 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Button-PinWorld", "World");
         this.Text("APM-Tip-PhysicsPinWorld", "Pin world: the bone stays where it is in the scene, even if the head / body moves");
         this.Text("APM-Tip-PhysicsPinBody", "Pin body: the bone keeps its place relative to the hips and moves with them");
+        this.Text("APM-Label-ChainMode", "Move");
+        this.Text("APM-Button-ChainAll", "All");
+        this.Text("APM-Tip-ChainAll", "All: the lit markers move together, all the same (the chains connected to this one). Physics and Reset too");
+        this.Text("APM-Button-ChainNearby", "Nearby");
+        this.Text("APM-Tip-ChainNearby", "Nearby: the chains next to this one follow, less and less: the brighter the marker, the more it moves. Physics and Reset too");
+        this.Text("APM-Button-ChainSingle", "Single");
+        this.Text("APM-Tip-ChainSingle", "Single: only this bone moves, the other chains stay where they are");
         this.Text("APM-Button-Reset", "Reset");
         this.Text("APM-Tip-PartReset", "Undo every edit of this part (an IK pin goes back to the pose's place too)");
         this.Text("APM-Button-EyesBoth", "Both");
@@ -213,6 +220,8 @@ public class APM_TranslationPackage_xx extends ModLocalizationPackage {
         this.Text("APM-Help-RightClick", "reset that part");
         this.Text("APM-Help-KeyUndoRedo", "Ctrl + Z  /  Ctrl + Y");
         this.Text("APM-Help-UndoRedo", "undo / redo");
+        this.Text("APM-Help-KeyChains", "Hair / clothes");
+        this.Text("APM-Help-Chains", "the markers that light up move together (All / Nearby / Single)");
         this.Text("APM-Help-KeyGizmoModes", "Ctrl + 1 / 2 / 3");
         this.Text("APM-Help-GizmoModes", "gizmo: Direct / Move / Rotate");
         this.Text("APM-Help-KeyGizmoAxes", "Ctrl + 4");

@@ -77,6 +77,15 @@ void SetPartKeepsPhysics(int32_t aPart, bool aKeep);
 // Chain IK pin of a hair / clothing bone: 0 off, 1 world, 2 body (only bones that bend their chain when moved).
 int32_t PartPin(int32_t aPart);
 void SetPartPin(int32_t aPart, int32_t aPin);
+// Hair and clothes: the chains next to an edited bone's chain move along (Pose/ChainLayout): 0 every connected chain,
+// 1 the nearest ones less and less, 2 only the bone itself. Also for the physics switch and Reset of a part.
+void SetChainMode(int32_t aMode);
+// True when some chains of the part's skeleton are connected (the choice above makes a difference).
+bool HasLinkedChains(int32_t aPart);
+// How much aOther moves when aPart is edited (0-1; the mirrored bones too in mirror mode).
+float PartFollowWeight(int32_t aPart, int32_t aOther);
+// IsPartEdited for the part or any bone that moves along with it.
+bool IsPartGroupEdited(int32_t aPart);
 // Reset all of a physics section (0 hair, 1 breasts, 2 clothes): one step of the history.
 void ResetPhysicsSection(int32_t aCategory);
 

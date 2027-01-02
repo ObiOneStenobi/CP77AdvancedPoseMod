@@ -99,8 +99,17 @@ void PublishLocked(CharacterState& aState)
     aState.snapshot = std::move(snapshot);
 }
 
+// Open batches (PoseOverrides::Batch) and whether something waits for their end (guarded by g_mutex).
+int g_batchDepth = 0;
+bool g_batchPending = false;
+
 void PublishLocked()
 {
+    if (g_batchDepth > 0)
+    {
+        g_batchPending = true;
+        return;
+    }
     PublishLocked(S());
 }
 
@@ -336,6 +345,22 @@ std::shared_ptr<const OverrideSnapshot> GetSnapshot()
 {
     std::scoped_lock lock(g_snapshotMutex);
     return S().snapshot;
+}
+
+Batch::Batch()
+{
+    std::scoped_lock lock(g_mutex);
+    ++g_batchDepth;
+}
+
+Batch::~Batch()
+{
+    std::scoped_lock lock(g_mutex);
+    if (--g_batchDepth == 0 && g_batchPending)
+    {
+        g_batchPending = false;
+        PublishLocked();
+    }
 }
 
 void SetRotation(const std::string& aBone, float aX, float aY, float aZ)

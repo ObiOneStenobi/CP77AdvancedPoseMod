@@ -4,6 +4,7 @@
 #include "Core/NamedFiles.hpp"
 #include "Core/Runtime.hpp"
 #include "Math/Vec3.hpp"
+#include "Pose/ChainLayout.hpp"
 #include "Pose/Characters.hpp"
 #include "Pose/FacePoses.hpp"
 #include "Pose/GizmoState.hpp"
@@ -52,6 +53,13 @@ float g_shownEyeFocus = 0.f; // focus distance shown (cm), eased; 0 = not measur
 void MirrorCurrentPart();
 void MirrorCurrentChain();
 void MirrorPhysicsChain(const Ui::CatalogEntry& aEntry);
+
+// Hair and clothes: bones of the connected chains that move along with the edited one.
+std::atomic<Pose::ChainLayout::Mode> g_chainMode{Pose::ChainLayout::Mode::All};
+uint32_t g_physicsRevision = 0; // of the physics entries in the catalog (RefreshPhysicsParts)
+std::vector<Pose::ChainLayout::Follower> GroupFollowers(int32_t aPart, bool aSkipPinned = true);
+void ApplyAnglesToGroup(const std::array<float, 3>& aAngles);
+void ResetCurrentGroup();
 constexpr const char* ActionLabels[] = {"-", "Apply"};
 
 // Distances are shown in centimeters: the game's sliders only update live with whole-number steps.
@@ -630,8 +638,7 @@ void RunAction(uint32_t aAttribute)
     switch (aAttribute)
     {
     case Attr::ResetPart:
-        ResetCurrentPart();
-        MirrorCurrentPart();
+        ResetCurrentGroup();
         break;
     case Attr::ResetAll:
         Pose::PoseOverrides::ResetAll();
@@ -766,8 +773,7 @@ void SetValue(uint32_t aAttribute, float aValue)
         if (!Same(angle, value))
         {
             angle = value;
-            ApplyAngles(angles);
-            MirrorCurrentPart();
+            ApplyAnglesToGroup(angles);
         }
         break;
     }
@@ -1045,7 +1051,9 @@ void SetPreference(const std::string& aKey, float aValue)
     WritePrivateProfileStringW(L"Panel", key.c_str(), value.c_str(), file.c_str());
 }
 
-bool RotatePart(int32_t aPart, const Math::Vec3& aModelAxis, float aDegrees)
+namespace
+{
+bool RotateOnePart(int32_t aPart, const Math::Vec3& aModelAxis, float aDegrees)
 {
     const auto& catalog = GetBoneCatalog();
     if (aPart < 0 || aPart >= static_cast<int32_t>(catalog.size()) || Math::Length(aModelAxis) < 1e-4f)
@@ -1138,6 +1146,24 @@ bool RotatePart(int32_t aPart, const Math::Vec3& aModelAxis, float aDegrees)
     RequestRefresh();
     return true;
 }
+} // namespace
+
+bool RotatePart(int32_t aPart, const Math::Vec3& aModelAxis, float aDegrees)
+{
+    const Pose::PoseOverrides::Batch batch;
+    const auto followers = GroupFollowers(aPart);
+    const bool done = RotateOnePart(aPart, aModelAxis, aDegrees);
+    if (done && !followers.empty())
+    {
+        // Same axis for all, each chain from where it hangs.
+        for (const auto& follower : followers)
+        {
+            RotateOnePart(follower.part, aModelAxis, aDegrees * follower.weight);
+        }
+        g_bodyPart = aPart;
+    }
+    return done;
+}
 
 bool IsPartLookAtLocked(int32_t aPart)
 {
@@ -1154,7 +1180,9 @@ bool CanMovePart(int32_t aPart)
 
 bool MoveChainBone(int32_t aPart, const Math::Vec3& aModelDelta);
 
-bool MovePart(int32_t aPart, const Math::Vec3& aModelDelta)
+namespace
+{
+bool MoveOnePart(int32_t aPart, const Math::Vec3& aModelDelta)
 {
     if (!CanMovePart(aPart))
     {
@@ -1182,6 +1210,23 @@ bool MovePart(int32_t aPart, const Math::Vec3& aModelDelta)
     MirrorCurrentPart();
     RequestRefresh();
     return true;
+}
+} // namespace
+
+bool MovePart(int32_t aPart, const Math::Vec3& aModelDelta)
+{
+    const Pose::PoseOverrides::Batch batch;
+    const auto followers = GroupFollowers(aPart);
+    const bool done = MoveOnePart(aPart, aModelDelta);
+    if (done && !followers.empty())
+    {
+        for (const auto& follower : followers)
+        {
+            MoveOnePart(follower.part, aModelDelta * follower.weight);
+        }
+        g_bodyPart = aPart;
+    }
+    return done;
 }
 
 namespace
@@ -1295,15 +1340,17 @@ bool MoveChainBone(int32_t aPart, const Math::Vec3& aModelDelta)
         return false;
     }
 
-    static int32_t s_part = -1;
-    static uint64_t s_time = 0;
-    static Math::Vec3 s_target{};
+    struct LastTarget
+    {
+        uint64_t time = 0;
+        Math::Vec3 point{};
+    };
+    static std::unordered_map<uint64_t, LastTarget> s_targets; // per bone: connected chains are dragged together
     const uint64_t now = GetTickCount64();
-    const Math::Vec3 start = (s_part == aPart && now - s_time < 150) ? s_target : effector;
-    const Math::Vec3 target = start + aModelDelta;
-    s_part = aPart;
-    s_time = now;
-    s_target = target;
+    std::erase_if(s_targets, [&](const auto& t) { return now - t.second.time >= 150; });
+    const auto last = s_targets.find(moved);
+    const Math::Vec3 target = (last != s_targets.end() ? last->second.point : effector) + aModelDelta;
+    s_targets[moved] = {now, target};
 
     for (int iteration = 0; iteration < 12; ++iteration)
     {
@@ -1355,11 +1402,10 @@ bool MoveChainBone(int32_t aPart, const Math::Vec3& aModelDelta)
 
 uint32_t RefreshPhysicsParts()
 {
-    static uint32_t s_revision = 0;
     const uint32_t revision = Ui::RefreshPhysicsEntries();
-    if (revision != s_revision)
+    if (revision != g_physicsRevision)
     {
-        s_revision = revision;
+        g_physicsRevision = revision;
         if (g_bodyPart >= static_cast<int32_t>(Ui::GetBodyPartCount()))
         {
             g_bodyPart = 0; // the list of physics bones changed under the selection
@@ -1484,8 +1530,15 @@ void SetPartKeepsPhysics(int32_t aPart, bool aKeep)
         return;
     }
     Pose::PoseOverrides::Checkpoint();
+    const Pose::PoseOverrides::Batch batch;
+    const auto followers = GroupFollowers(aPart, false);
     Pose::PoseOverrides::SetKeepPhysics(catalog[aPart].chainRoot, aKeep);
     MirrorPhysicsChain(catalog[aPart]); // mirror mode: the chain on the other side too
+    for (const auto& follower : followers)
+    {
+        Pose::PoseOverrides::SetKeepPhysics(catalog[follower.part].chainRoot, aKeep);
+        MirrorPhysicsChain(catalog[follower.part]);
+    }
     RequestRefresh();
 }
 
@@ -2250,10 +2303,289 @@ void MirrorCurrentChain()
     constexpr const char* groups[] = {"Left arm", "Right arm", "Left leg", "Right leg"};
     MirrorGroup(groups[static_cast<size_t>(CurrentChain())]);
 }
+
+// --- Connected chains (hair, clothes) -------------------------------------------------------------------------------
+
+// The chains of every hair / clothing skeleton of the catalog, connected side by side on their rest pose.
+struct ChainGroups
+{
+    struct Place
+    {
+        size_t chain = 0;
+        size_t member = 0;
+        int32_t otherSide = -1; // part mirrored by this one
+        float x = 0.f;          // rest position, left / right of the body
+    };
+    uint32_t revision = 0;
+    uint64_t retryAt = 0; // some skeleton's rest pose was not there yet
+    std::vector<Pose::ChainLayout::Chain> chains;
+    std::unordered_map<int32_t, Place> places; // by part
+};
+
+const ChainGroups& GetChainGroups()
+{
+    static ChainGroups s_groups;
+    const uint64_t now = GetTickCount64();
+    if (s_groups.revision == g_physicsRevision && (s_groups.retryAt == 0 || now < s_groups.retryAt))
+    {
+        return s_groups;
+    }
+    const bool waited = s_groups.revision == g_physicsRevision;
+    s_groups = {};
+    s_groups.revision = g_physicsRevision;
+
+    const auto& catalog = GetBoneCatalog();
+    const auto skeletons = Pose::GizmoState::GetPhysicsSkeletons();
+    const auto isGrouped = [&](size_t aPart) { return catalog[aPart].skeleton && catalog[aPart].chainRoot &&
+                                                      (catalog[aPart].category == 0 || catalog[aPart].category == 2); };
+    for (size_t first = 0; first < catalog.size();)
+    {
+        // Parts of one skeleton follow each other.
+        size_t end = first + 1;
+        if (!isGrouped(first))
+        {
+            first = end;
+            continue;
+        }
+        while (end < catalog.size() && isGrouped(end) && std::string_view(catalog[end].group) == catalog[first].group)
+        {
+            ++end;
+        }
+        const uint64_t firstHash = RED4ext::CName(catalog[first].bones.front()).hash;
+        const auto skeleton = std::find_if(skeletons.begin(), skeletons.end(),
+                                           [&](const auto& s)
+                                           {
+                                               return std::any_of(s.bones.begin(), s.bones.end(), [&](const auto& b)
+                                                                  { return b.hash == firstHash && b.chainRoot >= 0; });
+                                           });
+        PhysicsReference reference;
+        if (skeleton == skeletons.end() || !GetPhysicsReference(*skeleton, reference) ||
+            reference.names.size() != skeleton->bones.size())
+        {
+            s_groups.retryAt = now + 500;
+            first = end;
+            continue;
+        }
+        std::unordered_map<uint64_t, size_t> index;
+        std::vector<float> lengths(skeleton->bones.size(), 0.f);
+        for (size_t i = 0; i < skeleton->bones.size(); ++i)
+        {
+            const auto& bone = skeleton->bones[i];
+            index.emplace(bone.hash, i);
+            if (bone.chainRoot >= 0 && bone.chainRoot != static_cast<int16_t>(i) && bone.parent >= 0 &&
+                static_cast<size_t>(bone.parent) < i)
+            {
+                const auto parent = static_cast<size_t>(bone.parent);
+                lengths[i] = lengths[parent] + Math::Length(reference.positions[i] - reference.positions[parent]);
+            }
+        }
+        std::vector<Pose::ChainLayout::Chain> chains;
+        std::unordered_map<size_t, int32_t> partOf; // bone -> part
+        for (size_t part = first; part < end; ++part)
+        {
+            const auto& entry = catalog[part];
+            const auto bone = index.find(RED4ext::CName(entry.bones.front()).hash);
+            if (bone == index.end())
+            {
+                continue;
+            }
+            if (chains.empty() || chains.back().name != entry.chainRoot)
+            {
+                chains.push_back({entry.chainRoot, entry.category == 0, {}, {}});
+            }
+            const size_t i = bone->second;
+            chains.back().members.push_back({static_cast<int32_t>(part), reference.positions[i], lengths[i], entry.ikMove});
+            partOf.emplace(i, static_cast<int32_t>(part));
+            s_groups.places[static_cast<int32_t>(part)] = {s_groups.chains.size() + chains.size() - 1,
+                                                           chains.back().members.size() - 1, -1, reference.positions[i].x};
+        }
+        for (const auto& [i, part] : partOf)
+        {
+            const int32_t other = PhysicsPartner(*skeleton, reference, i);
+            const auto it = other >= 0 ? partOf.find(static_cast<size_t>(other)) : partOf.end();
+            s_groups.places[part].otherSide = it != partOf.end() ? it->second : -1;
+        }
+        Pose::ChainLayout::Link(chains, SwapSideName);
+        const size_t offset = s_groups.chains.size();
+        size_t linked = 0;
+        for (auto& chain : chains)
+        {
+            linked += chain.links.empty() ? 0 : 1;
+            for (auto& link : chain.links)
+            {
+                link += offset;
+            }
+            s_groups.chains.push_back(std::move(chain));
+        }
+        Log::Verbose("Connected chains: %s: %zu of %zu", catalog[first].skeleton, linked, chains.size());
+        first = end;
+    }
+    if (waited && s_groups.retryAt == 0)
+    {
+        RequestRefresh(); // the panel was drawn without them
+    }
+    return s_groups;
+}
+
+// The bones that move along with a part in the mode chosen: none for body parts and breasts. Chains held by a pin stay
+// where they are; in mirror mode only the side being edited (the other one is its mirror image).
+std::vector<Pose::ChainLayout::Follower> GroupFollowers(int32_t aPart, bool aSkipPinned)
+{
+    const auto mode = g_chainMode.load();
+    const auto& catalog = GetBoneCatalog();
+    if (mode == Pose::ChainLayout::Mode::Single || aPart < static_cast<int32_t>(Ui::GetBodyPartCount()) ||
+        aPart >= static_cast<int32_t>(catalog.size()))
+    {
+        return {};
+    }
+    const auto& groups = GetChainGroups();
+    const auto place = groups.places.find(aPart);
+    if (place == groups.places.end())
+    {
+        return {};
+    }
+    auto followers = Pose::ChainLayout::Followers(groups.chains, place->second.chain, place->second.member, mode);
+    const float side = std::abs(place->second.x) < 0.01f ? 1.f : place->second.x;
+    std::erase_if(followers,
+                  [&](const auto& aFollower)
+                  {
+                      const auto& other = groups.places.at(aFollower.part);
+                      if (g_mirror && other.otherSide >= 0 && other.x * side < 0.f)
+                      {
+                          return true;
+                      }
+                      const auto& members = groups.chains[other.chain].members;
+                      return aSkipPinned && std::any_of(members.begin(), members.end(),
+                                                        [&](const auto& aMember)
+                                                        {
+                                                            std::array<float, 3> target{};
+                                                            return Pose::PoseOverrides::GetPin(
+                                                                       catalog[aMember.part].bones.front(), target) != 0;
+                                                        });
+                  });
+    return followers;
+}
+
+// The panel's values of the selected part, and the same turn (as seen on the body) for the bones that move along.
+void ApplyAnglesToGroup(const std::array<float, 3>& aAngles)
+{
+    const Pose::PoseOverrides::Batch batch;
+    const int32_t part = g_bodyPart;
+    const auto followers = GroupFollowers(part);
+    const char* bone = CurrentEntry().bones.front();
+    const bool fingerAxes = UsesFingerAxes(CurrentEntry());
+    const Math::Quat before = AnglesToRotation(bone, CurrentAngles(), fingerAxes);
+    ApplyAngles(aAngles);
+    MirrorCurrentPart();
+    Math::Quat model{};
+    if (followers.empty() || !Pose::GizmoState::GetBoneModelRotation(RED4ext::CName(bone).hash, model))
+    {
+        return;
+    }
+    const Math::Quat change = Math::Mul(Math::Conjugate(before), AnglesToRotation(bone, CurrentAngles(), fingerAxes));
+    const Math::Quat turn = Math::Normalize(Math::Mul(Math::Mul(model, change), Math::Conjugate(model)));
+    const float sign = turn.r < 0.f ? -1.f : 1.f;
+    const Math::Vec3 axis{turn.i * sign, turn.j * sign, turn.k * sign};
+    const float degrees = 2.f * std::atan2(Math::Length(axis), turn.r * sign) * 57.29577951308232f;
+    if (degrees < 1e-4f)
+    {
+        return;
+    }
+    for (const auto& follower : followers)
+    {
+        RotateOnePart(follower.part, Math::Normalize(axis), degrees * follower.weight);
+    }
+    g_bodyPart = part;
+}
+
+void ResetCurrentGroup()
+{
+    const Pose::PoseOverrides::Batch batch;
+    const int32_t part = g_bodyPart;
+    const auto followers = GroupFollowers(part);
+    ResetCurrentPart();
+    MirrorCurrentPart();
+    for (const auto& follower : followers)
+    {
+        g_bodyPart = follower.part;
+        ResetCurrentPart();
+        MirrorCurrentPart();
+    }
+    g_bodyPart = part;
+}
 } // namespace
 
 namespace APM::Ui::PhotoModeUi
 {
+void SetChainMode(int32_t aMode)
+{
+    g_chainMode = static_cast<Pose::ChainLayout::Mode>(std::clamp(aMode, 0, 2));
+}
+
+bool HasLinkedChains(int32_t aPart)
+{
+    const auto& groups = GetChainGroups();
+    const auto place = groups.places.find(aPart);
+    if (place == groups.places.end())
+    {
+        return false;
+    }
+    const auto& catalog = GetBoneCatalog();
+    return std::any_of(groups.chains.begin(), groups.chains.end(),
+                       [&](const auto& aChain)
+                       {
+                           return !aChain.links.empty() && std::string_view(catalog[aChain.members.front().part].group) ==
+                                                               catalog[aPart].group;
+                       });
+}
+
+float PartFollowWeight(int32_t aPart, int32_t aOther)
+{
+    // Asked for every marker, every frame: worked out again ten times a second, or when something changed.
+    static int32_t s_part = -1;
+    static uint32_t s_revision = 0;
+    static uint64_t s_time = 0;
+    static bool s_mirror = false;
+    static Pose::ChainLayout::Mode s_mode = Pose::ChainLayout::Mode::All;
+    static std::unordered_map<int32_t, float> s_weights;
+    const uint64_t now = GetTickCount64();
+    if (s_part != aPart || s_revision != g_physicsRevision || s_mirror != g_mirror || s_mode != g_chainMode ||
+        now - s_time > 100)
+    {
+        s_part = aPart;
+        s_revision = g_physicsRevision;
+        s_mirror = g_mirror;
+        s_mode = g_chainMode;
+        s_time = now;
+        s_weights.clear();
+        const auto& places = GetChainGroups().places;
+        auto moving = GroupFollowers(aPart);
+        moving.push_back({aPart, 1.f});
+        for (const auto& bone : moving)
+        {
+            s_weights[bone.part] = std::max(s_weights[bone.part], bone.weight);
+            const auto place = places.find(bone.part);
+            if (s_mirror && place != places.end() && place->second.otherSide >= 0)
+            {
+                auto& other = s_weights[place->second.otherSide];
+                other = std::max(other, bone.weight);
+            }
+        }
+    }
+    const auto it = s_weights.find(aOther);
+    return it != s_weights.end() ? it->second : 0.f;
+}
+
+bool IsPartGroupEdited(int32_t aPart)
+{
+    if (IsPartEdited(aPart))
+    {
+        return true;
+    }
+    const auto followers = GroupFollowers(aPart);
+    return std::any_of(followers.begin(), followers.end(), [](const auto& f) { return IsPartEdited(f.part); });
+}
+
 bool IsPartEdited(int32_t aPart)
 {
     const auto& catalog = GetBoneCatalog();

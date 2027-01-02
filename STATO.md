@@ -1,6 +1,6 @@
 # STATO – AdvancedPoseMod 1.6.0 in sviluppo (1.5.0 su Nexus)
 
-Aggiornato: 2026-12-26 (riprendere da "Rilascio 1.6.0 (26/12)" in fondo)
+Aggiornato: 2027-01-02 (riprendere da "Selezione dei gizmo e catene insieme (02/01)" in fondo)
 
 ## Obiettivo 1.4.0
 1. Supporto gioco 2.5 (3.0.88.46235) oltre alla 2.31 (3.0.80.51928).
@@ -1024,3 +1024,20 @@ template, senza record, e PlayerPuppet / mappa / veicoli lo leggono senza contro
 - Cartelle REDmod messe da parte nel gioco: tornando alla 2.31 o alla 2.51 rinominare r6\cache\modded.231 / modded.251 in modded
   (o rifare il deploy REDmod); non avviare con quella di un'altra versione.
 - redMod.exe scrive REDmodLog.txt nella cartella da cui lo si lancia: non lanciarlo da questa cartella (il file è in git).
+
+## Selezione dei gizmo e catene insieme (02/01/2027): FATTO dopo la 1.6.0, build x3 e script ok, dist x3 aggiornati, NIENTE provato in gioco, non copiato nel gioco
+- Hips difficile da selezionare: causa non trovata (l'utente conferma: succede anche senza altri marker davanti). I marker
+  non sono più interattivi: `UpdateMarkerHover`/`PickMarker` (PoseEditor.reds) scelgono ogni frame quello sotto il cursore
+  (raggio 12 unità; sul segno disegnato vince il più vicino alla camera, attorno il centro più vicino). Nativo nuovo
+  `APM_IsModifierDown` (PhotoModeUIImprovements prende il mouse con Shift/Ctrl/Alt).
+- Catene insieme (Hair e Clothes): pulsanti Move All (predefinito) / Nearby / Single, pref "ChainMode". Niente scorciatoie né
+  gruppi con nomi (rifiutati dall'utente). Regola: si muove quello che si illumina.
+- `src/Pose/ChainLayout.*`: catene collegate dalla posa di riposo (distanza 1,6 x quella dalla vicina, tra 12,5 e 18 cm; una fila
+  sopra l'altra non si collega: le file delle giacche sono catene separate; coppie sinistra/destra oltre 8 cm mai dirette).
+  Provato sugli scheletri della cartella probe: abito con spacco 5 davanti + 4 dietro, giacche 9 per fila.
+- PhotoModeUi.cpp: `GroupFollowers`, RotatePart/MovePart = osso + seguaci, `ApplyAnglesToGroup` (valori del pannello), Reset e
+  Physics sull'insieme, catene con pin ferme, con lo specchio solo il lato mosso. `PoseOverrides::Batch` = una sola pubblicazione.
+  Formato delle pose invariato.
+- Da provare: Hips e altri marker (clic, trascina, destro, dita da vicino, sovrapposti, frecce/anelli, Shift/Ctrl/Alt con
+  PhotoModeUIImprovements, pannello, interfaccia nascosta); abito con spacco, giacca/cappotto, capelli lunghi, NPC con All /
+  Nearby / Single; Annulla, Reset, Physics, specchio, pin World, salva/carica; seno a ossa singole.

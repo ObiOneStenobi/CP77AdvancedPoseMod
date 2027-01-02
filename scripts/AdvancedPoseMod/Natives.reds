@@ -157,6 +157,8 @@ public native func APM_CanRedo() -> Bool
 public native func APM_PollHotkey() -> Int32
 // Alt key held: free (trackball) rotation while dragging a gizmo
 public native func APM_IsAltDown() -> Bool
+// Shift, Ctrl or Alt held right now.
+public native func APM_IsModifierDown() -> Bool
 public native func APM_IsRightMouseDown() -> Bool
 public native func APM_IsLeftMouseDown() -> Bool
 // Copies one side onto the other, mirrored; group "Left arm" etc. or "" for the whole body. Returns parts copied.
@@ -285,6 +287,14 @@ public native func APM_PartIsSupport(part: Int32) -> Bool
 // Chain IK pin of a hair / clothing bone that bends its chain: 0 off, 1 world, 2 body (set: pinned where it is now)
 public native func APM_PartPin(part: Int32) -> Int32
 public native func APM_PartSetPin(part: Int32, pin: Int32)
+// Hair / clothes: what moves along with an edited bone: 0 every connected chain, 1 the nearest ones less and less, 2 none
+public native func APM_ChainSetMode(mode: Int32)
+// True when some chains of the part's skeleton are connected (the mode makes a difference)
+public native func APM_PartHasLinkedChains(part: Int32) -> Bool
+// How much `other` moves when `part` is edited (0-1; 1 for the part itself)
+public native func APM_PartFollowWeight(part: Int32, other: Int32) -> Float
+// The part, or a bone that moves along with it, is edited
+public native func APM_PartGroupEdited(part: Int32) -> Bool
 // Resets every edit of a physics section (category as APM_PartCategory), one undo step
 public native func APM_ResetPhysics(category: Int32)
 // V's Photo Mode puppet (null when unknown)

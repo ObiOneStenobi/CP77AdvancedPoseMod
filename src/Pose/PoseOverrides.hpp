@@ -180,6 +180,17 @@ void SelectCharacter(uint32_t aCharacter);
 // Forgets one character's pose (another character took that Photo Mode slot).
 void ClearCharacter(uint32_t aCharacter);
 
+// While one lives, the edits of the selected character are shown together, when the last one ends (many bones edited at
+// once). Game thread; GetSnapshot gives the state from before.
+class Batch
+{
+public:
+    Batch();
+    ~Batch();
+    Batch(const Batch&) = delete;
+    Batch& operator=(const Batch&) = delete;
+};
+
 void SetRotation(const std::string& aBone, float aX, float aY, float aZ);
 void SetTranslation(const std::string& aBone, float aX, float aY, float aZ);
 // Rotation given directly as a quaternion, remembering the UI angles that produced it.

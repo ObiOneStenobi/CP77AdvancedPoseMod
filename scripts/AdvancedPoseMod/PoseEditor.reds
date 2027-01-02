@@ -51,6 +51,10 @@ public func APM_PosesPerPage() -> Int32 {
     return 5;
 }
 
+public func APM_MixColor(a: HDRColor, b: HDRColor, t: Float) -> HDRColor {
+    return APM_Color(a.Red + (b.Red - a.Red) * t, a.Green + (b.Green - a.Green) * t, a.Blue + (b.Blue - a.Blue) * t, a.Alpha + (b.Alpha - a.Alpha) * t);
+}
+
 public func APM_Color(r: Float, g: Float, b: Float, a: Float) -> HDRColor {
     let color: HDRColor;
     color.Red = r;
@@ -229,6 +233,7 @@ public class APM_Marker extends IScriptable {
     public let screenY: Float;
     public let depth: Float;    // distance from the camera while shown
     public let behindFade: Float; // 0..1: depth behind the nearest marker shown (drawn fainter)
+    public let follow: Float;     // 0..1: how much it moves with the bone under the cursor, dragged or selected (chains)
     public let coverFade: Float;  // 0..1: covered on screen by a nearer marker (drawn much fainter)
     public let isPhysics: Bool;   // hair, clothing or breast bone (shown in its physics mode only)
     public let category: Int32;   // APM_PartCategory: 0 hair, 1 breasts, 2 clothes (-1 body)
@@ -252,6 +257,13 @@ public class APM_GizmoHandle extends IScriptable {
     public let screenY: Float;
     public let tangentX: Float; // screen movement per radian (rings) or per meter (arrows) of a drag
     public let tangentY: Float;
+}
+
+public func APM_Vector2(x: Float, y: Float) -> Vector2 {
+    let v: Vector2;
+    v.X = x;
+    v.Y = y;
+    return v;
 }
 
 public func APM_ClassicOff() -> Int32 { return 0; }
@@ -382,6 +394,8 @@ public class APM_PoseEditor extends IScriptable {
     private let m_physicsSkeletonCategories: array<Int32>;
     private let m_physicsSkeletonSlots: array<Int32>; // skeleton of each skeleton button (-1 none)
     private let m_physicsPinLabel: wref<inkText>;
+    private let m_chainModeLabel: wref<inkText>;
+    private let m_chainMode: Int32; // what an edited hair / clothing bone takes along: 0 all connected chains, 1 nearby, 2 none
     private let m_sectionPhysics: wref<inkCanvas>;
     private let m_physicsHeight: Float;
     private let m_physicsRevision: Int32;
@@ -488,7 +502,15 @@ public class APM_PoseEditor extends IScriptable {
     private let m_rootHovered: Bool;
     // Hovers that started while the camera was being moved (a mouse button already held) or while Photo Mode's UI is
     // hidden: they take effect only once the buttons are released / the UI is shown, so the camera keeps moving.
-    private let m_waitMarker: ref<APM_Marker>;
+    private let m_hoverMarker: ref<APM_Marker>; // the marker lit under the cursor (UpdateMarkerHover)
+    private let m_markerPressed: Bool;   // the left button went down on a marker and is still down
+    private let m_hoverToRelease: Bool;  // left a marker onto another mod's widget: the mouse goes back to the camera later
+    private let m_otherHover: Bool;      // the cursor is on the game's menu or on another mod's
+    private let m_pointer: Vector2;      // cursor, in pixels, as the last mouse event gave it
+    private let m_pointerWindow: Vector2; // the same from the window's corner
+    private let m_pointerInWindow: Bool; // m_pointerWindow is the right one (CheckPointerSpace)
+    private let m_pointerKnown: Bool;
+    private let m_pointerTarget: wref<inkWidget>;
     private let m_waitButton: ref<APM_Button>;
     private let m_waitPanel: Bool;
     private let m_waitRoot: Bool;
@@ -629,6 +651,8 @@ public class APM_PoseEditor extends IScriptable {
         this.m_physicsRevision = APM_PhysicsRevision();
         this.ReadPhysicsParts();
         this.m_faceZone = Cast<Int32>(APM_SessionGet("FaceZone", 4.0) + 0.5); // lips
+        this.m_chainMode = Clamp(Cast<Int32>(APM_PrefGet("ChainMode", 0.0) + 0.5), 0, 2);
+        APM_ChainSetMode(this.m_chainMode);
         this.m_faceLinked = APM_PrefGet("FaceLinked", 1.0) > 0.5;
         APM_FaceSetLinked(this.m_faceLinked);
         this.m_faceUnlocked = APM_PrefGet("FaceUnlocked", 0.0) > 0.5;
@@ -670,6 +694,7 @@ public class APM_PoseEditor extends IScriptable {
         controller.RegisterToGlobalInputCallback(n"OnPostOnRelative", this, n"OnGlobalRelative");
         controller.RegisterToGlobalInputCallback(n"OnPostOnRelease", this, n"OnGlobalRelease");
         controller.RegisterToGlobalInputCallback(n"OnPostOnPress", this, n"OnGlobalPress");
+        controller.RegisterToGlobalInputCallback(n"OnPostOnAxis", this, n"OnGlobalAxis");
         // Texts queued but not shown by a widget (none expected).
         if ArraySize(this.m_pendingKeys) > 0 {
             APM_LogInfo("Texts: " + IntToString(ArraySize(this.m_pendingKeys)) + " not registered, first " + this.m_pendingKeys[0]);
@@ -697,6 +722,7 @@ public class APM_PoseEditor extends IScriptable {
             this.m_controller.UnregisterFromGlobalInputCallback(n"OnPostOnRelative", this, n"OnGlobalRelative");
             this.m_controller.UnregisterFromGlobalInputCallback(n"OnPostOnRelease", this, n"OnGlobalRelease");
             this.m_controller.UnregisterFromGlobalInputCallback(n"OnPostOnPress", this, n"OnGlobalPress");
+            this.m_controller.UnregisterFromGlobalInputCallback(n"OnPostOnAxis", this, n"OnGlobalAxis");
         }
     }
 
@@ -969,6 +995,14 @@ public class APM_PoseEditor extends IScriptable {
         this.TipL(pinWorldButton, "APM-Tip-PhysicsPinWorld", "Pin world: the bone stays where it is in the scene, even if the head / body moves");
         let pinBodyButton = this.CreateSmallButton(physics, "physpin:2", this.L("APM-Button-PinBody", "Body"), 518.0, 0.0, 106.0, 28.0);
         this.TipL(pinBodyButton, "APM-Tip-PhysicsPinBody", "Pin body: the bone keeps its place relative to the hips and moves with them");
+        // What moves along with the edited bone (hair, clothes with chains side by side)
+        this.m_chainModeLabel = this.CreateText(physics, this.L("APM-Label-ChainMode", "Move"), 16.0, 0.0, 84.0, 28.0, 14, APM_ColorDimText());
+        let allButton = this.CreateChainModeButton(physics, 0, this.L("APM-Button-ChainAll", "All"), 106.0);
+        this.TipL(allButton, "APM-Tip-ChainAll", "All: the lit markers move together, all the same (the chains connected to this one). Physics and Reset too");
+        let nearbyButton = this.CreateChainModeButton(physics, 1, this.L("APM-Button-ChainNearby", "Nearby"), 280.0);
+        this.TipL(nearbyButton, "APM-Tip-ChainNearby", "Nearby: the chains next to this one follow, less and less: the brighter the marker, the more it moves. Physics and Reset too");
+        let singleButton = this.CreateChainModeButton(physics, 2, this.L("APM-Button-ChainSingle", "Single"), 454.0);
+        this.TipL(singleButton, "APM-Tip-ChainSingle", "Single: only this bone moves, the other chains stay where they are");
 
         // Body part: group tabs (two rows of four), parts of the group (two rows of three)
         let partSection = this.CreateSection(n"APM_Part");
@@ -1381,6 +1415,7 @@ public class APM_PoseEditor extends IScriptable {
         y = this.AddHelpLine(help, this.L("APM-Help-KeyWheel", "Mouse wheel"), this.L("APM-Help-Wheel", "while moving: nearer / farther"), y);
         y = this.AddHelpLine(help, this.L("APM-Help-KeyRightClick", "Right-click a marker"), this.L("APM-Help-RightClick", "reset that part"), y);
         y = this.AddHelpLine(help, this.L("APM-Help-KeyUndoRedo", "Ctrl + Z  /  Ctrl + Y"), this.L("APM-Help-UndoRedo", "undo / redo"), y);
+        y = this.AddHelpLine(help, this.L("APM-Help-KeyChains", "Hair / clothes"), this.L("APM-Help-Chains", "the markers that light up move together (All / Nearby / Single)"), y);
         // Gizmo buttons of the tools row
         y = this.AddHelpLine(help, this.L("APM-Help-KeyGizmoModes", "Ctrl + 1 / 2 / 3"), this.L("APM-Help-GizmoModes", "gizmo: Direct / Move / Rotate"), y);
         y = this.AddHelpLine(help, this.L("APM-Help-KeyGizmoAxes", "Ctrl + 4"), this.L("APM-Help-GizmoAxes", "axes: the part's own / the character's"), y);
@@ -1495,7 +1530,7 @@ public class APM_PoseEditor extends IScriptable {
         root.SetAnchor(inkEAnchor.TopLeft);
         root.SetAnchorPoint(0.5, 0.5);
         root.SetSize(22.0 * s, 22.0 * s);
-        root.SetInteractive(true);
+        root.SetInteractive(false); // picked by distance from the cursor (UpdateMarkerHover), whatever widget is there
         root.Reparent(this.m_gizmoLayer);
 
         // Soft square behind the hand / foot marker while its limb is pinned
@@ -1514,11 +1549,8 @@ public class APM_PoseEditor extends IScriptable {
         dot.SetAnchorPoint(0.5, 0.5);
         dot.SetSize(10.0 * s, 10.0 * s);
         dot.SetRotation(45.0);
+        dot.SetInteractive(false);
         dot.Reparent(root);
-
-        root.RegisterToCallback(n"OnPress", this, n"OnMarkerPress");
-        root.RegisterToCallback(n"OnHoverOver", this, n"OnMarkerHoverOver");
-        root.RegisterToCallback(n"OnHoverOut", this, n"OnMarkerHoverOut");
 
         let marker = new APM_Marker();
         marker.part = i;
@@ -1584,11 +1616,8 @@ public class APM_PoseEditor extends IScriptable {
                 this.m_centerDrag = false;
                 APM_SetWheelCapture(false);
             }
-            if this.m_waitMarker == last {
-                this.m_waitMarker = null;
-            }
-            if last.isHovered && !this.m_panelHovered {
-                this.SetHover(false);
+            if this.m_hoverMarker == last {
+                this.DropMarkerHover(true);
             }
             this.RemoveMarkerWidgets(last);
             ArrayPop(this.m_markers);
@@ -1694,6 +1723,29 @@ public class APM_PoseEditor extends IScriptable {
     private func CreateSmallButton(parent: wref<inkCompoundWidget>, id: String, text: String, x: Float, y: Float, w: Float, h: Float) -> ref<APM_Button> {
         let button = this.CreateButton(parent, id, text, x, y, w, h);
         button.label.SetFontSize(Cast<Int32>(14.0 * APM_UiScale()));
+        return button;
+    }
+
+    // All / Nearby / Single: three bars (the chains) before the word; the tall bright ones are those that move.
+    private func CreateChainModeButton(parent: wref<inkCompoundWidget>, mode: Int32, text: String, x: Float) -> ref<APM_Button> {
+        let s = APM_UiScale();
+        let button = this.CreateSmallButton(parent, "chainmode:" + IntToString(mode), text, x, 0.0, 168.0, 28.0);
+        button.label.SetMargin(38.0 * s, 0.0, 6.0 * s, 0.0);
+        let bar = 0;
+        while bar < 3 {
+            let moves = bar == 1 || mode == 0;
+            let height = moves ? 18.0 : (mode == 1 ? 11.0 : 18.0);
+            let rect = new inkRectangle();
+            rect.SetAnchor(inkEAnchor.TopLeft);
+            rect.SetMargin((14.0 + Cast<Float>(bar) * 8.0) * s, (23.0 - height) * s, 0.0, 0.0);
+            rect.SetSize(4.0 * s, height * s);
+            rect.SetOpacity(moves ? 1.0 : (mode == 1 ? 0.6 : 0.2));
+            rect.SetInteractive(false);
+            rect.Reparent(button.root);
+            ArrayPush(button.icon, rect);
+            bar += 1;
+        }
+        button.UpdateLook();
         return button;
     }
 
@@ -2241,21 +2293,6 @@ public class APM_PoseEditor extends IScriptable {
         while i < ArraySize(this.m_buttons) {
             if Equals(this.m_buttons[i].root.GetName(), name) {
                 return this.m_buttons[i];
-            }
-            i += 1;
-        }
-        return null;
-    }
-
-    private func FindMarkerByWidget(widget: wref<inkWidget>) -> ref<APM_Marker> {
-        if !IsDefined(widget) {
-            return null;
-        }
-        let name = widget.GetName();
-        let i = 0;
-        while i < ArraySize(this.m_markers) {
-            if Equals(this.m_markers[i].root.GetName(), name) {
-                return this.m_markers[i];
             }
             i += 1;
         }
@@ -4243,7 +4280,7 @@ public class APM_PoseEditor extends IScriptable {
             return;
         }
         APM_UiSetValue(7701u, Cast<Float>(part));
-        if !APM_UiIsPartEdited(part) {
+        if !APM_PartGroupEdited(part) {
             APM_UiRequestRefresh();
             this.Refresh();
             return;
@@ -4399,7 +4436,7 @@ public class APM_PoseEditor extends IScriptable {
             let eyePart = this.IsSingleEye(part) || Equals(APM_UiGetOptionLabel(7701u, part), "Eyes (both)");
             // The eye switch takes the right side of the title row: the button moves left of it.
             resetButton.root.SetMargin((eyePart ? 284.0 : 530.0) * APM_UiScale(), 4.0 * APM_UiScale(), 0.0, 0.0);
-            resetButton.isEnabled = part >= 0 && part < count && edited[part] && !APM_GizmoIsPartLocked(part);
+            resetButton.isEnabled = part >= 0 && part < count && (edited[part] || APM_PartGroupEdited(part)) && !APM_GizmoIsPartLocked(part);
             resetButton.UpdateLook();
         }
         this.RefreshPhysics(part, edited);
@@ -4762,7 +4799,20 @@ public class APM_PoseEditor extends IScriptable {
             }
             p += 1;
         }
-        this.LayoutPhysics(ArraySize(skeletons), paged ? perPage : ArraySize(chains) - first, bones);
+        // What moves along: only where chains are connected
+        let linked = any && this.m_physicsCategory != 1 && ArraySize(chains) > 1 && APM_PartHasLinkedChains(this.m_physicsChainFirst[chains[0]]);
+        this.m_chainModeLabel.SetVisible(linked);
+        p = 0;
+        while p < 3 {
+            let modeButton = this.FindButton("chainmode:" + IntToString(p));
+            if IsDefined(modeButton) {
+                modeButton.root.SetVisible(linked);
+                modeButton.isSelected = p == this.m_chainMode;
+                modeButton.UpdateLook();
+            }
+            p += 1;
+        }
+        this.LayoutPhysics(ArraySize(skeletons), paged ? perPage : ArraySize(chains) - first, bones, linked);
     }
 
     private func AnyEdited(edited: array<Bool>, first: Int32, count: Int32) -> Bool {
@@ -4777,7 +4827,7 @@ public class APM_PoseEditor extends IScriptable {
     }
 
     // Rows of the physics section: skeletons, chains (left on the page), bones, physics switch and pin.
-    private func LayoutPhysics(skeletons: Int32, chainsLeft: Int32, bones: Int32) {
+    private func LayoutPhysics(skeletons: Int32, chainsLeft: Int32, bones: Int32, linked: Bool) {
         if skeletons == 0 {
             this.m_physicsHeight = 50.0;
             return;
@@ -4814,6 +4864,19 @@ public class APM_PoseEditor extends IScriptable {
                 let pinButton = this.FindButton("physpin:" + IntToString(p));
                 if IsDefined(pinButton) {
                     this.MoveButton(pinButton, y);
+                }
+                p += 1;
+            }
+            y += 32.0;
+        }
+        if linked {
+            y += 4.0;
+            this.m_chainModeLabel.SetMargin(16.0 * s, y * s, 0.0, 0.0);
+            p = 0;
+            while p < 3 {
+                let modeButton = this.FindButton("chainmode:" + IntToString(p));
+                if IsDefined(modeButton) {
+                    this.MoveButton(modeButton, y);
                 }
                 p += 1;
             }
@@ -5242,18 +5305,21 @@ public class APM_PoseEditor extends IScriptable {
         let visible = this.m_gizmosOn && APM_IsPhotoModeActive();
         this.m_gizmoLayer.SetVisible(visible);
         if !visible {
+            this.DropMarkerHover(true);
             return;
         }
 
         let player = this.m_controller.GetPlayerControlledObject();
         if !IsDefined(player) {
             this.m_gizmoLayer.SetVisible(false);
+            this.DropMarkerHover(true);
             return;
         }
         let camera = GameInstance.GetCameraSystem(player.GetGame());
         let component = APM_GizmoGetComponent();
         if !IsDefined(component) {
             this.m_gizmoLayer.SetVisible(false);
+            this.DropMarkerHover(true);
             return;
         }
         let toWorld = component.GetLocalToWorld();
@@ -5263,9 +5329,21 @@ public class APM_PoseEditor extends IScriptable {
         let shownSkeleton = this.m_physicsSkeleton >= 0 && this.m_physicsSkeleton < ArraySize(this.m_physicsSkeletons) ? this.m_physicsSkeletons[this.m_physicsSkeleton] : "";
         let shownCategory = this.m_physicsSkeleton >= 0 && this.m_physicsSkeleton < ArraySize(this.m_physicsSkeletonCategories) ? this.m_physicsSkeletonCategories[this.m_physicsSkeleton] : -1;
 
+        // What lights up is what moves: with the bone dragged, else the one under the cursor, else the selected one.
+        let leader = -1;
+        if this.m_physicsMode && this.m_physicsCategory != 1 {
+            leader = selected;
+            if IsDefined(this.m_dragMarker) {
+                leader = this.m_dragMarker.part;
+            } else if !IsDefined(this.m_dragHandle) && !IsDefined(this.m_dragRow) && IsDefined(this.m_hoverMarker) {
+                leader = this.m_hoverMarker.part;
+            }
+        }
+
         let i = 0;
         while i < ArraySize(this.m_markers) {
             let marker = this.m_markers[i];
+            marker.follow = leader >= 0 && marker.isPhysics && marker.part != leader ? APM_PartFollowWeight(leader, marker.part) : 0.0;
             let isDragged = IsDefined(this.m_dragMarker) && this.m_dragMarker.part == marker.part;
             // Physics modes: only the markers of the skeleton shown (breasts: not the main bone, which sits on its
             // group entry's marker); Body / Face: only the body markers.
@@ -5348,6 +5426,9 @@ public class APM_PoseEditor extends IScriptable {
         } else if marker.part == this.m_hipsPart {
             color = APM_ColorRoot();
         }
+        if marker.follow > 0.0 && !isSelected && !locked {
+            color = APM_MixColor(color, APM_ColorAccent(), 0.3 + 0.7 * marker.follow);
+        }
         let boneAngle = 0.0;
         if inUse {
             boneAngle = this.UpdateMarkerLines(camera, toWorld, marker, world, color, isSelected || marker.isHovered);
@@ -5374,6 +5455,8 @@ public class APM_PoseEditor extends IScriptable {
             }
             if isSelected || marker.isHovered {
                 size += 4.0;
+            } else {
+                size += 4.0 * marker.follow; // moves along: the more, the bigger and brighter
             }
             marker.dot.SetTintColor(color);
             if IsDefined(marker.halo) {
@@ -5386,6 +5469,9 @@ public class APM_PoseEditor extends IScriptable {
             let opacity = locked ? 0.5 : (isSelected || marker.isHovered ? 1.0 : 0.75);
             if !isSelected && !marker.isHovered {
                 opacity *= this.DepthFade(marker); // farther back (last frame's overlap pass)
+                if marker.follow > 0.0 {
+                    opacity = MaxF(opacity, 0.5 + 0.5 * marker.follow);
+                }
             }
             marker.root.SetOpacity(opacity);
             if mode == APM_DragTwist() {
@@ -5415,11 +5501,12 @@ public class APM_PoseEditor extends IScriptable {
         } else {
             this.UpdateClassicGizmo(camera, toWorld, selected, s);
         }
+        this.UpdateMarkerHover(s);
         this.UpdateHint();
     }
 
     // Markers that cover each other on screen (e.g. the fingers of two hands one above the other): the nearer one is
-    // drawn on top, so it is the one the cursor picks. Fading only up close (nearest marker under 1 m, none from
+    // drawn on top, and it is the one the cursor picks (PickMarker). Fading only up close (nearest marker under 1 m, none from
     // 1.5 m, the eye look marker left out), where many markers crowd: markers within 2 cm on screen (at least 24 px)
     // of a nearer one turn much fainter, with their lines: full under 1 cm behind it, faintest from 4 cm. All stay
     // selectable. Besides, every marker fades with its depth behind the nearest one shown: full at the same depth,
@@ -5501,7 +5588,7 @@ public class APM_PoseEditor extends IScriptable {
             front[farthest] = swap;
             sorted += 1;
         }
-        // Reordered only when that changes (reordering resets the hover under the cursor).
+        // Reordered only when that changes.
         let same = ArraySize(front) == ArraySize(this.m_raisedParts);
         i = 0;
         while same && i < ArraySize(front) {
@@ -6880,6 +6967,10 @@ public class APM_PoseEditor extends IScriptable {
             if boneChain >= 0 && boneChain < ArraySize(this.m_physicsChainFirst) && bone >= 0 && bone < this.m_physicsChainCount[boneChain] {
                 APM_UiSetValue(7701u, Cast<Float>(this.m_physicsChainFirst[boneChain] + bone));
             }
+        } else if Equals(prefix, "chainmode") {
+            this.m_chainMode = Clamp(StringToInt(arg), 0, 2);
+            APM_ChainSetMode(this.m_chainMode);
+            APM_PrefSet("ChainMode", Cast<Float>(this.m_chainMode));
         } else if Equals(id, "physkeep") {
             let keepChain = this.m_physicsChain;
             if keepChain >= 0 && keepChain < ArraySize(this.m_physicsChainFirst) && !this.IsGroupChain(keepChain) {
@@ -7319,6 +7410,196 @@ public class APM_PoseEditor extends IScriptable {
         this.Refresh();
     }
 
+    // --- The marker under the cursor ------------------------------------------------------------------------------
+    // Found from the cursor's position, not from the widget the game reports there: anything lying over a marker, seen
+    // or not, would keep the mouse from it. Only markers shown now count, so the rules that hide them (mode, skeleton,
+    // fingers up close, one or two eyes, off screen, gizmos off) hold for the picking too.
+
+    // Canvas units per pixel of the cursor's position.
+    private func PointerScale() -> Vector2 {
+        let size = APM_GetViewportSize();
+        if size.W < 0.5 || size.X < 1.0 || size.Y < 1.0 {
+            return APM_Vector2(2.0, 2.0);
+        }
+        return APM_Vector2(APM_ScreenWidth() / size.X, APM_ScreenHeight() / size.Y);
+    }
+
+    private func PointerOnCanvas(inWindow: Bool) -> Vector2 {
+        let scale = this.PointerScale();
+        let position = inWindow ? this.m_pointerWindow : this.m_pointer;
+        return APM_Vector2(position.X * scale.X, position.Y * scale.Y);
+    }
+
+    // Is a canvas point on one of our windows (their places are relative to the interface, see MeasureScreenTop).
+    private func IsInWindow(window: wref<inkWidget>, point: Vector2, spare: Float) -> Bool {
+        if !IsDefined(window) || !window.IsVisible() {
+            return false;
+        }
+        let margin = window.GetMargin();
+        let size = window.GetSize();
+        let y = point.Y - this.m_screenTop;
+        return point.X >= margin.left - spare && point.X <= margin.left + size.X + spare && y >= margin.top - spare && y <= margin.top + size.Y + spare;
+    }
+
+    private func IsOnOurWindows(point: Vector2, spare: Float) -> Bool {
+        return this.IsInWindow(this.m_panel, point, spare) || this.IsInWindow(this.m_picker, point, spare)
+            || this.IsInWindow(this.m_help, point, spare) || this.IsInWindow(this.m_openButton.root, point, spare);
+    }
+
+    // The cursor has just come onto one of our windows, whose place is known: checks which of the two positions of the
+    // event fits it (a game window away from the screen's corner could tell them apart).
+    private func CheckPointerSpace(e: ref<inkPointerEvent>) {
+        this.TrackPointer(e);
+        if !this.m_pointerKnown {
+            return;
+        }
+        let spare = 40.0 * APM_UiScale();
+        if !this.IsOnOurWindows(this.PointerOnCanvas(this.m_pointerInWindow), spare) && this.IsOnOurWindows(this.PointerOnCanvas(!this.m_pointerInWindow), spare) {
+            this.m_pointerInWindow = !this.m_pointerInWindow;
+            APM_LogInfo("Cursor position taken from the " + (this.m_pointerInWindow ? "window" : "screen"));
+        }
+    }
+
+    // The cursor is on a widget another mod added to the Photo Mode menu.
+    private func IsPointerOnOtherMod() -> Bool {
+        let root = this.m_controller.GetRootCompoundWidget();
+        let widget = this.m_pointerTarget;
+        let depth = 0;
+        while IsDefined(widget) && IsDefined(root) && depth < 64 {
+            let parent: wref<inkWidget> = widget.GetParentWidget();
+            if IsDefined(parent) && parent == root {
+                let name = widget.GetName();
+                return widget != this.m_layer && widget.IsVisible() && !Equals(name, n"options_panel") && !Equals(name, n"additional_panel")
+                    && !Equals(name, n"others") && !Equals(name, n"input_panel") && !Equals(name, n"aspectratio_panel");
+            }
+            widget = parent;
+            depth += 1;
+        }
+        return false;
+    }
+
+    // The game's menu took the mouse: it is no longer ours to give back.
+    public func OnGameMenuHovered() {
+        this.m_otherHover = true;
+        if this.IsDragging() {
+            return;
+        }
+        this.DropMarkerHover(false);
+        this.m_hoverToRelease = false;
+        this.m_ownsHover = false;
+    }
+
+    public func OnGameMenuLeft() {
+        this.m_otherHover = false;
+    }
+
+    // No marker is lit any more. release: the mouse goes back to the camera, unless something else of ours has it.
+    private func DropMarkerHover(release: Bool) {
+        let had = IsDefined(this.m_hoverMarker) || this.m_hoverToRelease;
+        if IsDefined(this.m_hoverMarker) {
+            this.m_hoverMarker.isHovered = false;
+            this.m_hoverMarker = null;
+        }
+        this.m_hoverToRelease = false;
+        if had && release && !this.IsDragging() && !this.m_panelHovered && !this.m_rootHovered && this.m_hoverAxis < 0 && !(this.m_openButton.isHovered && this.m_openButton.root.IsVisible()) {
+            this.SetHover(false);
+        }
+    }
+
+    // A ring / arrow square of the classic gizmo is at this point: it goes before the markers.
+    private func IsOnHandle(point: Vector2, s: Float) -> Bool {
+        let i = 0;
+        while i < ArraySize(this.m_handles) {
+            let handle = this.m_handles[i];
+            if handle.root.IsVisible() && AbsF(handle.screenX - point.X) <= 9.0 * s && AbsF(handle.screenY - point.Y) <= 9.0 * s {
+                return true;
+            }
+            i += 1;
+        }
+        return false;
+    }
+
+    // The marker at a canvas point. On the drawn mark of several: the one nearest the camera, which is drawn on top.
+    // Around them: the one whose center is nearest. The marker lit now keeps a small advantage (no flicker).
+    private func PickMarker(point: Vector2, s: Float) -> ref<APM_Marker> {
+        let best: ref<APM_Marker>;
+        let bestScore = 0.0;
+        let i = 0;
+        while i < ArraySize(this.m_markers) {
+            let marker = this.m_markers[i];
+            if marker.root.IsVisible() {
+                let dx = marker.screenX - point.X;
+                let dy = marker.screenY - point.Y;
+                let distance = SqrtF(dx * dx + dy * dy);
+                let isSmall = (marker.kind == APM_MarkerKindFingerDetail() || marker.kind == APM_MarkerKindFinger()) && !marker.isProp;
+                if distance <= 12.0 * s {
+                    let score = 0.0;
+                    if distance <= (isSmall ? 4.5 : 6.0) * s {
+                        score = marker.depth - (marker.isHovered ? 0.01 : 0.0);
+                    } else {
+                        score = 100000.0 + distance - (marker.isHovered ? 1.5 * s : 0.0);
+                    }
+                    if !IsDefined(best) || score < bestScore {
+                        best = marker;
+                        bestScore = score;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return best;
+    }
+
+    // Every frame, with the markers in place: also when they move under a still cursor.
+    private func UpdateMarkerHover(s: Float) {
+        if !APM_IsLeftMouseDown() {
+            this.m_markerPressed = false;
+        }
+        // Who else has the mouse. With Shift / Ctrl / Alt held other mods take it over the scene too (Photo Mode UI
+        // Improvements moves V with the wheel): then what was true before the key counts.
+        if !APM_IsModifierDown() {
+            this.m_otherHover = this.m_controller.APM_IsHovered() && !this.m_ownsHover;
+        }
+        if this.IsDragging() {
+            return;
+        }
+        if IsDefined(this.m_hoverMarker) && !this.m_hoverMarker.root.IsVisible() {
+            this.DropMarkerHover(true);
+        }
+        if !this.m_pointerKnown || this.IsUiHidden() {
+            this.DropMarkerHover(true);
+            return;
+        }
+        if !this.CanTakeHover() {
+            return; // a button is held: the camera moves, or a marker is being clicked
+        }
+        let point = this.PointerOnCanvas(this.m_pointerInWindow);
+        let marker: ref<APM_Marker>;
+        if !this.m_otherHover && !this.IsOnOurWindows(point, 0.0) && !this.IsOnHandle(point, s) {
+            marker = this.PickMarker(point, s);
+        }
+        if IsDefined(marker) {
+            if IsDefined(this.m_hoverMarker) && this.m_hoverMarker != marker {
+                this.m_hoverMarker.isHovered = false;
+            }
+            this.m_hoverMarker = marker;
+            marker.isHovered = true;
+            this.m_hoverToRelease = false;
+            this.SetHover(true);
+            return;
+        }
+        if !IsDefined(this.m_hoverMarker) && !this.m_hoverToRelease {
+            return;
+        }
+        // Onto another mod's widget: it may have taken the mouse already, and must not lose it.
+        if this.IsPointerOnOtherMod() {
+            this.DropMarkerHover(false);
+            this.m_hoverToRelease = true;
+            return;
+        }
+        this.DropMarkerHover(true);
+    }
+
     // --- Hover while the camera moves -----------------------------------------------------------------------------
 
     // Photo Mode's UI hidden (its root faded out): nothing of ours can be seen, so nothing may take the mouse.
@@ -7336,7 +7617,7 @@ public class APM_PoseEditor extends IScriptable {
     }
 
     private func HasWaitingHover() -> Bool {
-        return IsDefined(this.m_waitMarker) || IsDefined(this.m_waitButton) || this.m_waitPanel || this.m_waitRoot;
+        return IsDefined(this.m_waitButton) || this.m_waitPanel || this.m_waitRoot;
     }
 
     private func UpdateWaitingHover() {
@@ -7347,10 +7628,6 @@ public class APM_PoseEditor extends IScriptable {
         }
         if !this.HasWaitingHover() || !this.CanTakeHover() {
             return;
-        }
-        if IsDefined(this.m_waitMarker) {
-            this.m_waitMarker.isHovered = true;
-            this.m_waitMarker = null;
         }
         if IsDefined(this.m_waitButton) {
             this.m_waitButton.isHovered = true;
@@ -7374,17 +7651,9 @@ public class APM_PoseEditor extends IScriptable {
 
     // Moves the active hovers to the waiting ones and releases the mouse.
     private func ParkHovers() {
-        let any = false;
+        let any = IsDefined(this.m_hoverMarker);
+        this.DropMarkerHover(false);
         let i = 0;
-        while i < ArraySize(this.m_markers) {
-            if this.m_markers[i].isHovered {
-                this.m_markers[i].isHovered = false;
-                this.m_waitMarker = this.m_markers[i];
-                any = true;
-            }
-            i += 1;
-        }
-        i = 0;
         while i < ArraySize(this.m_buttons) {
             if this.m_buttons[i].isHovered {
                 this.m_buttons[i].isHovered = false;
@@ -7413,6 +7682,7 @@ public class APM_PoseEditor extends IScriptable {
     // --- Callbacks -----------------------------------------------------------------------------------------------
 
     protected cb func OnPanelHoverOver(e: ref<inkPointerEvent>) -> Bool {
+        this.CheckPointerSpace(e);
         if !this.CanTakeHover() {
             this.m_waitPanel = true;
             return false;
@@ -7529,41 +7799,14 @@ public class APM_PoseEditor extends IScriptable {
         }
     }
 
-    protected cb func OnMarkerHoverOver(e: ref<inkPointerEvent>) -> Bool {
-        let marker = this.FindMarkerByWidget(e.GetCurrentTarget());
-        if !this.CanTakeHover() {
-            this.m_waitMarker = marker;
-            return false;
-        }
-        if IsDefined(marker) {
-            marker.isHovered = true;
-        }
-        this.SetHover(true);
-    }
-
-    protected cb func OnMarkerHoverOut(e: ref<inkPointerEvent>) -> Bool {
-        let marker = this.FindMarkerByWidget(e.GetCurrentTarget());
-        if IsDefined(marker) && this.m_waitMarker == marker {
-            this.m_waitMarker = null;
-        }
-        if IsDefined(marker) {
-            marker.isHovered = false;
-        }
-        if !IsDefined(this.m_dragMarker) && !this.m_panelHovered {
-            this.SetHover(false);
-        }
-    }
-
-    protected cb func OnMarkerPress(e: ref<inkPointerEvent>) -> Bool {
-        if !e.IsAction(n"click") {
-            return false;
+    // Press of the left button with a marker lit: that marker is selected and dragged.
+    private func PressMarker(e: ref<inkPointerEvent>) -> Bool {
+        let marker = this.m_hoverMarker;
+        if !IsDefined(marker) || !marker.root.IsVisible() || this.IsDragging() || this.IsUiHidden() {
+            return false; // no marker lit (camera moving, UI hidden, a menu there): the click is not ours
         }
         this.EndTyping("");
         this.m_pressedButtonId = "";
-        let marker = this.FindMarkerByWidget(e.GetCurrentTarget());
-        if !IsDefined(marker) || !marker.isHovered {
-            return false; // hover not taken (camera moving, UI hidden): the click belongs to the camera
-        }
         this.DropConfirms(); // another part, or another hand for the hand poses
         let wasSelected = Cast<Int32>(APM_UiGetValue(7701u)) == marker.part;
         APM_UiSetValue(7701u, Cast<Float>(marker.part));
@@ -7579,31 +7822,56 @@ public class APM_PoseEditor extends IScriptable {
             this.Refresh();
             return true;
         }
-        // Calibrate pointer -> canvas scale with the marker under the cursor.
-        let pointer = e.GetScreenSpacePosition();
-        this.m_lastPointer = pointer;
-        this.m_useRealCursor = false;
-        if pointer.X > 10.0 && pointer.Y > 10.0 && marker.screenX > 10.0 && marker.screenY > 10.0 {
-            this.m_cursorScaleX = marker.screenX / pointer.X;
-            this.m_cursorScaleY = marker.screenY / pointer.Y;
-            this.m_useRealCursor = this.m_cursorScaleX > 0.3 && this.m_cursorScaleX < 6.0 && this.m_cursorScaleY > 0.3 && this.m_cursorScaleY < 6.0;
-        }
+        this.m_lastPointer = e.GetScreenSpacePosition();
+        let scale = this.PointerScale();
+        this.m_cursorScaleX = scale.X;
+        this.m_cursorScaleY = scale.Y;
+        this.m_useRealCursor = this.m_pointerKnown;
         APM_HistoryCheckpoint();
         this.BeginMarkerDrag(marker, e.IsShiftDown(), e.IsControlDown());
         this.SetHover(true);
         APM_UiRequestRefresh();
         this.Refresh();
+        return true;
+    }
+
+    // The left button: "click" on the interface, the camera's own action over the scene.
+    private func IsLeftButton(e: ref<inkPointerEvent>) -> Bool {
+        return e.IsAction(n"click") || e.IsAction(n"PhotoMode_CameraMouseMove");
+    }
+
+    // Where the cursor is, from any mouse event.
+    private func TrackPointer(e: ref<inkPointerEvent>) {
+        this.m_pointerTarget = e.GetTarget();
+        let position = e.GetScreenSpacePosition();
+        if position.X <= 0.0 && position.Y <= 0.0 {
+            return; // an event without a position
+        }
+        this.m_pointer = position;
+        this.m_pointerWindow = e.GetWindowSpacePosition();
+        this.m_pointerKnown = true;
+    }
+
+    protected cb func OnGlobalAxis(e: ref<inkPointerEvent>) -> Bool {
+        this.TrackPointer(e);
+        return false;
     }
 
     protected cb func OnGlobalPress(e: ref<inkPointerEvent>) -> Bool {
         this.m_shiftDown = e.IsShiftDown();
         this.m_controlDown = e.IsControlDown();
+        this.TrackPointer(e);
+        // One press may come as two actions: the second one finds m_markerPressed set.
+        if !this.m_markerPressed && this.IsLeftButton(e) {
+            this.m_markerPressed = this.PressMarker(e);
+        }
         return false;
     }
 
     protected cb func OnGlobalRelative(e: ref<inkPointerEvent>) -> Bool {
         this.m_shiftDown = e.IsShiftDown();
         this.m_controlDown = e.IsControlDown();
+        this.TrackPointer(e);
         let horizontal = e.IsAction(n"mouse_x");
         if !horizontal && !e.IsAction(n"mouse_y") {
             return false;
@@ -7675,9 +7943,11 @@ public class APM_PoseEditor extends IScriptable {
     protected cb func OnGlobalRelease(e: ref<inkPointerEvent>) -> Bool {
         this.m_shiftDown = e.IsShiftDown();
         this.m_controlDown = e.IsControlDown();
-        if !e.IsAction(n"click") {
+        this.TrackPointer(e);
+        if !this.IsLeftButton(e) {
             return false;
         }
+        this.m_markerPressed = false;
         this.m_clearPressedButton = true; // forgotten at the next update, whatever order the release callbacks run in
         if this.IsDragging() {
             this.EndDrag();
@@ -7802,6 +8072,11 @@ protected cb func OnSetBlackBars(enabled: Bool) -> Bool {
 }
 
 @addMethod(gameuiPhotoModeMenuController)
+public final func APM_IsHovered() -> Bool {
+    return this.m_IsHoverOver;
+}
+
+@addMethod(gameuiPhotoModeMenuController)
 public final func APM_SetHover(hover: Bool) {
     if Equals(hover, this.m_IsHoverOver) {
         return;
@@ -7822,12 +8097,18 @@ protected cb func OnMenuHovered(e: ref<inkPointerEvent>) -> Bool {
         this.m_apmMenuHoverWaiting = true;
         return false;
     }
+    if IsDefined(this.m_apmPoseEditor) {
+        this.m_apmPoseEditor.OnGameMenuHovered();
+    }
     return wrappedMethod(e);
 }
 
 @wrapMethod(gameuiPhotoModeMenuController)
 protected cb func OnMenuHoverOut(e: ref<inkPointerEvent>) -> Bool {
     this.m_apmMenuHoverWaiting = false;
+    if IsDefined(this.m_apmPoseEditor) {
+        this.m_apmPoseEditor.OnGameMenuLeft();
+    }
     return wrappedMethod(e);
 }
 
@@ -7835,6 +8116,9 @@ protected cb func OnMenuHoverOut(e: ref<inkPointerEvent>) -> Bool {
 public final func APM_UpdatePoseEditor(timeDelta: Float) {
     if this.m_apmMenuHoverWaiting && !APM_IsLeftMouseDown() && !APM_IsRightMouseDown() {
         this.m_apmMenuHoverWaiting = false;
+        if IsDefined(this.m_apmPoseEditor) {
+            this.m_apmPoseEditor.OnGameMenuHovered();
+        }
         if !this.m_IsHoverOver {
             this.OnHoverStateChanged(true);
             this.SetCursorContext(n"Hover");

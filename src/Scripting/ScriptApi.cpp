@@ -1160,6 +1160,13 @@ void IsAltDown(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
     Return(aOut, (GetAsyncKeyState(VK_MENU) & 0x8000) != 0);
 }
 
+// Shift, Ctrl or Alt held right now.
+void IsModifierDown(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    aFrame->code++;
+    Return(aOut, ((GetAsyncKeyState(VK_SHIFT) | GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU)) & 0x8000) != 0);
+}
+
 void IsRightMouseDown(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
 {
     aFrame->code++;
@@ -1857,6 +1864,40 @@ void PartSetKeepsPhysics(IScriptable*, CStackFrame* aFrame, void*, int64_t)
     APM::Ui::PhotoModeUi::SetPartKeepsPhysics(part, keep);
 }
 
+void ChainSetMode(IScriptable*, CStackFrame* aFrame, void*, int64_t)
+{
+    int32_t mode = 0;
+    RED4ext::GetParameter(aFrame, &mode);
+    aFrame->code++;
+    APM::Ui::PhotoModeUi::SetChainMode(mode);
+}
+
+void PartHasLinkedChains(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    int32_t part = 0;
+    RED4ext::GetParameter(aFrame, &part);
+    aFrame->code++;
+    Return(aOut, APM::Ui::PhotoModeUi::HasLinkedChains(part));
+}
+
+void PartFollowWeight(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    int32_t part = 0;
+    int32_t other = 0;
+    RED4ext::GetParameter(aFrame, &part);
+    RED4ext::GetParameter(aFrame, &other);
+    aFrame->code++;
+    Return(aOut, APM::Ui::PhotoModeUi::PartFollowWeight(part, other));
+}
+
+void PartGroupEdited(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
+{
+    int32_t part = 0;
+    RED4ext::GetParameter(aFrame, &part);
+    aFrame->code++;
+    Return(aOut, APM::Ui::PhotoModeUi::IsPartGroupEdited(part));
+}
+
 void GizmoCanMovePart(IScriptable*, CStackFrame* aFrame, void* aOut, int64_t)
 {
     int32_t part = 0;
@@ -2361,6 +2402,7 @@ void Register()
     ::Register("APM_SessionGet", &SessionGet, "Float", {{"String", "key"}, {"Float", "fallback"}});
     ::Register("APM_SessionSet", &SessionSet, nullptr, {{"String", "key"}, {"Float", "value"}});
     ::Register("APM_IsAltDown", &IsAltDown, "Bool", {});
+    ::Register("APM_IsModifierDown", &IsModifierDown, "Bool", {});
     ::Register("APM_IsRightMouseDown", &IsRightMouseDown, "Bool", {});
     ::Register("APM_IsLeftMouseDown", &IsLeftMouseDown, "Bool", {});
     ::Register("APM_MirrorParts", &MirrorParts, "Int32", {{"Bool", "fromLeft"}, {"String", "group"}});
@@ -2438,6 +2480,10 @@ void Register()
     ::Register("APM_PartIsSupport", &PartIsSupport, "Bool", {{"Int32", "part"}});
     ::Register("APM_PartPin", &PartPin, "Int32", {{"Int32", "part"}});
     ::Register("APM_PartSetPin", &PartSetPin, nullptr, {{"Int32", "part"}, {"Int32", "pin"}});
+    ::Register("APM_ChainSetMode", &ChainSetMode, nullptr, {{"Int32", "mode"}});
+    ::Register("APM_PartHasLinkedChains", &PartHasLinkedChains, "Bool", {{"Int32", "part"}});
+    ::Register("APM_PartFollowWeight", &PartFollowWeight, "Float", {{"Int32", "part"}, {"Int32", "other"}});
+    ::Register("APM_PartGroupEdited", &PartGroupEdited, "Bool", {{"Int32", "part"}});
     ::Register("APM_ResetPhysics", &ResetPhysics, nullptr, {{"Int32", "category"}});
     ::Register("APM_GizmoMoveIk", &GizmoMoveIk, "Bool", {{"Int32", "chain"}, {"Vector4", "modelDelta"}});
     ::Register("APM_GizmoGetEntity", &GizmoGetEntity, "handle:entEntity", {});
